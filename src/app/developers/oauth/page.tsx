@@ -25,6 +25,7 @@ const AVAILABLE_SCOPES = [
   { id: "sse:servers", label: "sse:servers" },
   { id: "sse:activations", label: "sse:activations" },
   { id: "sse:roles", label: "sse:roles" },
+  { id: "sse:gaming", label: "sse:gaming" },
 ];
 
 interface OAuthClientRow {
@@ -60,6 +61,7 @@ export default function AdminOAuthClientsPage() {
     "sse:servers",
     "sse:activations",
     "sse:roles",
+    "sse:gaming",
   ]);
   const [skipConsent, setSkipConsent] = useState(true);
 

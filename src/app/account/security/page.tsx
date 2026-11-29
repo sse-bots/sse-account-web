@@ -22,6 +22,7 @@ import {
 import { authClient, signOut } from "@/lib/auth-client";
 import { useAuth } from "@/components/AuthContext";
 import { TwoFactorWizard } from "@/components/TwoFactorWizard";
+import { PasskeyManager } from "@/components/PasskeyManager";
 import { OtpCodeInput } from "@/components/OtpCodeInput";
 import { SITE_SETTINGS } from "@/lib/site-settings";
 
@@ -110,6 +111,7 @@ function SecurityPageInner() {
 
   // Delete account state
   const [showDelete, setShowDelete] = useState(false);
+  const [deleteMode, setDeleteMode] = useState<"schedule" | "immediate">("schedule");
   const [deleteEmail, setDeleteEmail] = useState("");
   const [deletingAcc, setDeletingAcc] = useState(false);
   const [deleteErr, setDeleteErr] = useState<string | null>(null);
@@ -424,16 +426,42 @@ function SecurityPageInner() {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ confirmEmail: deleteEmail }),
+        body: JSON.stringify({ mode: deleteMode, confirmEmail: deleteEmail }),
       });
       const j = await res.json();
       if (!res.ok) {
-        setDeleteErr(j.error || "Could not delete account.");
+        setDeleteErr(j.error || "Could not process deletion request.");
+        return;
+      }
+      if (deleteMode === "schedule") {
+        setShowDelete(false);
+        setDeleteEmail("");
+        await refreshUser();
+        await loadSecurityData();
         return;
       }
       await signOut().catch(() => {});
       clearUser();
       window.location.assign("/");
+    } finally {
+      setDeletingAcc(false);
+    }
+  }
+
+  async function handleCancelScheduledDeletion() {
+    setDeletingAcc(true);
+    setDeleteErr(null);
+    try {
+      const res = await fetch("/api/account/delete", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "cancel" }),
+      });
+      if (res.ok) {
+        await refreshUser();
+        await loadSecurityData();
+      }
     } finally {
       setDeletingAcc(false);
     }
@@ -516,6 +544,16 @@ function SecurityPageInner() {
               </span>
               <span
                 className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-semibold ${
+                  user.passkeyCount > 0
+                    ? "bg-emerald-500/15 text-emerald-300"
+                    : "bg-slate-800 text-slate-400"
+                }`}
+              >
+                <CheckCircle2 className="h-3 w-3" />
+                Passkey ({user.passkeyCount})
+              </span>
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-semibold ${
                   user.emailVerified
                     ? "bg-emerald-500/15 text-emerald-300"
                     : "bg-slate-800 text-slate-400"
@@ -556,6 +594,16 @@ function SecurityPageInner() {
           hasPassword={user.hasPassword}
           email={user.email}
           emailOtpConfigured={providers.emailOtp}
+          onUpdated={async () => {
+            await refreshUser();
+            await loadSecurityData();
+          }}
+        />
+      )}
+
+      {/* WebAuthn Passkeys (Face ID / Touch ID / Security Key) */}
+      {SITE_SETTINGS.features.enablePasskeys && (
+        <PasskeyManager
           onUpdated={async () => {
             await refreshUser();
             await loadSecurityData();
@@ -1092,13 +1140,34 @@ function SecurityPageInner() {
               <ShieldAlert className="h-4 w-4" />
               Danger Zone
             </div>
-            <p className="mt-1 text-xs text-rose-200/80">
-              Permanently delete your {SITE_SETTINGS.brandPrefix} profile,
-              sessions, badges, and OAuth tokens.
-            </p>
+            {user.scheduledDeletion ? (
+              <p className="mt-1 text-xs text-rose-200">
+                Scheduled for permanent removal on{" "}
+                <strong>
+                  {new Date(user.scheduledDeletion.deleteAfter).toLocaleDateString()}
+                </strong>
+                . Cancel anytime before that date to keep your account.
+              </p>
+            ) : (
+              <p className="mt-1 text-xs text-rose-200/80">
+                Schedule a reversible 14-day deletion grace period or permanently
+                delete your {SITE_SETTINGS.brandPrefix} profile right away.
+              </p>
+            )}
           </div>
 
-          {!showDelete ? (
+          {user.scheduledDeletion ? (
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={deletingAcc}
+                onClick={() => void handleCancelScheduledDeletion()}
+                className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
+              >
+                {deletingAcc ? "Restoring..." : "Cancel Scheduled Deletion"}
+              </button>
+            </div>
+          ) : !showDelete ? (
             <button
               type="button"
               onClick={() => setShowDelete(true)}
@@ -1112,6 +1181,30 @@ function SecurityPageInner() {
               {deleteErr && (
                 <div className="text-xs text-rose-300">{deleteErr}</div>
               )}
+              <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-rose-500/30 bg-slate-950/80 p-1 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setDeleteMode("schedule")}
+                  className={`rounded-lg py-1.5 font-bold ${
+                    deleteMode === "schedule"
+                      ? "bg-amber-600 text-white"
+                      : "text-slate-400"
+                  }`}
+                >
+                  14-Day Grace Period
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDeleteMode("immediate")}
+                  className={`rounded-lg py-1.5 font-bold ${
+                    deleteMode === "immediate"
+                      ? "bg-rose-600 text-white"
+                      : "text-slate-400"
+                  }`}
+                >
+                  Delete Immediately
+                </button>
+              </div>
               <input
                 type="email"
                 required
@@ -1126,7 +1219,11 @@ function SecurityPageInner() {
                   disabled={deletingAcc}
                   className="rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-rose-500 disabled:opacity-50"
                 >
-                  {deletingAcc ? "Deleting..." : "Confirm Permanent Delete"}
+                  {deletingAcc
+                    ? "Processing..."
+                    : deleteMode === "schedule"
+                      ? "Schedule 14-Day Deletion"
+                      : "Confirm Permanent Delete"}
                 </button>
                 <button
                   type="button"

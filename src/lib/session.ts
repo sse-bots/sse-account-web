@@ -1,4 +1,4 @@
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import type { Document, Filter } from "mongodb";
 import { auth } from "./auth";
 import {
@@ -14,6 +14,25 @@ import {
   resolveAccountVerification,
   resolveUserBadges,
 } from "./badges";
+import {
+  AccountBanInfo,
+  GamingIds,
+  ImpersonationInfo,
+  NotificationPreferences,
+  ProfileAppearance,
+  ProfilePrivacy,
+  ScheduledDeletionInfo,
+  normalizeGamingIds,
+  resolveAccountBan,
+  resolveNotificationPreferences,
+  resolveProfileAppearance,
+  resolveProfilePrivacy,
+  resolveScheduledDeletion,
+} from "./account-features";
+import {
+  IMPERSONATION_COOKIE,
+  verifyImpersonationToken,
+} from "./server-features";
 
 export interface LinkedAccountSummary {
   id: string;
@@ -42,6 +61,10 @@ export interface AuthSessionContext {
   isPublicProfile: boolean;
   showPublicSocials: boolean;
   showPublicBadges: boolean;
+  privacy: ProfilePrivacy;
+  appearance: ProfileAppearance;
+  gamingIds: GamingIds;
+  notifications: NotificationPreferences;
   verification: AccountVerification;
   email: string;
   emailVerified: boolean;
@@ -52,6 +75,8 @@ export interface AuthSessionContext {
   githubUsername: string | null;
   hasPassword: boolean;
   twoFactorEnabled: boolean;
+  passkeyCount: number;
+  lastLoginMethod: string | null;
   securityScore: number;
   linkedProviders: string[];
   linkedAccounts: LinkedAccountSummary[];
@@ -66,6 +91,9 @@ export interface AuthSessionContext {
   isOwner: boolean;
   isAdmin: boolean;
   isHead: boolean;
+  ban: AccountBanInfo;
+  scheduledDeletion: ScheduledDeletionInfo | null;
+  impersonation: ImpersonationInfo | null;
   createdAt: string | null;
 }
 
@@ -106,12 +134,6 @@ async function fetchSocialUsername(
   }
 }
 
-/**
- * Fetches ALL connected OAuth applications for a user by merging:
- *  - oauthConsent (explicitly approved apps)
- *  - oauthAccessToken (active sessions, including Trusted First-Party skipConsent apps like SSE Nexus!)
- *  - oauthRefreshToken (persistent logins)
- */
 export async function getConnectedAppsForUser(
   ...userIds: Array<string | null | undefined>
 ): Promise<ConnectedAppSummary[]> {
@@ -216,30 +238,41 @@ export async function getConnectedAppsForUser(
     .sort((a, b) => a.clientName.localeCompare(b.clientName));
 }
 
-export async function getAuthSession(): Promise<AuthSessionContext | null> {
-  await getMongoClient();
-
-  const hdrs = await headers();
-  const session = await auth.api.getSession({ headers: hdrs });
-  if (!session?.user) return null;
-
-  const { users, accounts, twoFactors } = await getAuthCollections();
+async function buildContextForUser(params: {
+  targetUserId: string;
+  sessionId: string;
+  fallbackName?: string | null;
+  fallbackEmail?: string | null;
+  fallbackEmailVerified?: boolean;
+  fallbackImage?: string | null;
+  fallbackTwoFactor?: boolean;
+  impersonation: ImpersonationInfo | null;
+}): Promise<AuthSessionContext | null> {
+  const { users, accounts, twoFactors, passkeys } = await getAuthCollections();
   const userDoc = await users.findOne(
-    userDocMatch(session.user.id) as unknown as Filter<Document>
+    userDocMatch(params.targetUserId) as unknown as Filter<Document>
   );
 
-  // Match BOTH session.user.id and userDoc._id (string & ObjectId) so linked social accounts are NEVER missed!
+  if (!userDoc && params.impersonation) return null;
+
+  const resolvedUserId = userDoc
+    ? String(userDoc.id || userDoc._id)
+    : params.targetUserId;
+
   const allUserIds = [
-    session.user.id,
+    params.targetUserId,
+    resolvedUserId,
     userDoc?._id ? String(userDoc._id) : null,
     typeof userDoc?.id === "string" ? userDoc.id : null,
   ];
 
-  const [userAccounts, twoFactorDoc, connectedApps] = await Promise.all([
-    accounts.find({ userId: userIdFilter(...allUserIds) }).toArray(),
-    twoFactors.findOne({ userId: userIdFilter(...allUserIds) }),
-    getConnectedAppsForUser(...allUserIds),
-  ]);
+  const [userAccounts, twoFactorDoc, connectedApps, passkeyCount] =
+    await Promise.all([
+      accounts.find({ userId: userIdFilter(...allUserIds) }).toArray(),
+      twoFactors.findOne({ userId: userIdFilter(...allUserIds) }),
+      getConnectedAppsForUser(...allUserIds),
+      passkeys.countDocuments({ userId: userIdFilter(...allUserIds) }).catch(() => 0),
+    ]);
 
   const discordAccount = userAccounts.find((a) => a.providerId === "discord");
   const githubAccount = userAccounts.find((a) => a.providerId === "github");
@@ -265,49 +298,50 @@ export async function getAuthSession(): Promise<AuthSessionContext | null> {
       ? userDoc.githubUsername
       : null;
 
-  const backfill: Record<string, unknown> = {};
-  if (discordId && userDoc && userDoc.discordId !== discordId) {
-    backfill.discordId = discordId;
-  }
-  if (githubId && userDoc && userDoc.githubId !== githubId) {
-    backfill.githubId = githubId;
-  }
-  if (
-    discordAccount &&
-    !discordUsername &&
-    typeof discordAccount.accessToken === "string"
-  ) {
-    const fetched = await fetchSocialUsername(
-      "discord",
-      discordAccount.accessToken
-    );
-    if (fetched) {
-      discordUsername = fetched;
-      backfill.discordUsername = fetched;
+  if (!params.impersonation) {
+    const backfill: Record<string, unknown> = {};
+    if (discordId && userDoc && userDoc.discordId !== discordId) {
+      backfill.discordId = discordId;
     }
-  }
-  if (
-    githubAccount &&
-    !githubUsername &&
-    typeof githubAccount.accessToken === "string"
-  ) {
-    const fetched = await fetchSocialUsername(
-      "github",
-      githubAccount.accessToken
-    );
-    if (fetched) {
-      githubUsername = fetched;
-      backfill.githubUsername = fetched;
+    if (githubId && userDoc && userDoc.githubId !== githubId) {
+      backfill.githubId = githubId;
     }
-  }
-  if (userDoc && !Array.isArray(userDoc.roles)) {
-    backfill.roles = ["member"];
-  }
-
-  if (userDoc && Object.keys(backfill).length > 0) {
-    await users
-      .updateOne({ _id: userDoc._id }, { $set: backfill })
-      .catch(() => {});
+    if (
+      discordAccount &&
+      !discordUsername &&
+      typeof discordAccount.accessToken === "string"
+    ) {
+      const fetched = await fetchSocialUsername(
+        "discord",
+        discordAccount.accessToken
+      );
+      if (fetched) {
+        discordUsername = fetched;
+        backfill.discordUsername = fetched;
+      }
+    }
+    if (
+      githubAccount &&
+      !githubUsername &&
+      typeof githubAccount.accessToken === "string"
+    ) {
+      const fetched = await fetchSocialUsername(
+        "github",
+        githubAccount.accessToken
+      );
+      if (fetched) {
+        githubUsername = fetched;
+        backfill.githubUsername = fetched;
+      }
+    }
+    if (userDoc && !Array.isArray(userDoc.roles)) {
+      backfill.roles = ["member"];
+    }
+    if (userDoc && Object.keys(backfill).length > 0) {
+      await users
+        .updateOne({ _id: userDoc._id }, { $set: backfill })
+        .catch(() => {});
+    }
   }
 
   const hasPassword = userAccounts.some(
@@ -336,13 +370,13 @@ export async function getAuthSession(): Promise<AuthSessionContext | null> {
       };
     });
 
-  const resolvedEmail = String(userDoc?.email || session.user.email || "");
+  const resolvedEmail = String(userDoc?.email || params.fallbackEmail || "");
   const emailVerified = Boolean(
-    userDoc?.emailVerified ?? session.user.emailVerified
+    userDoc?.emailVerified ?? params.fallbackEmailVerified
   );
   const twoFactorEnabled = Boolean(
     userDoc?.twoFactorEnabled ??
-      (session.user as unknown as Record<string, unknown>).twoFactorEnabled ??
+      params.fallbackTwoFactor ??
       (twoFactorDoc && twoFactorDoc.verified !== false)
   );
 
@@ -364,35 +398,53 @@ export async function getAuthSession(): Promise<AuthSessionContext | null> {
   });
 
   const verification = resolveAccountVerification(userDoc?.verification);
+  const privacy = resolveProfilePrivacy(userDoc);
+  const appearance = resolveProfileAppearance(userDoc);
+  const gamingIds = normalizeGamingIds(userDoc?.gamingIds);
+  const notifications = resolveNotificationPreferences(
+    userDoc?.notificationPreferences
+  );
+  const ban = resolveAccountBan(userDoc);
+  const scheduledDeletion = resolveScheduledDeletion(userDoc?.scheduledDeletion);
 
   // Compute live Security Score (0–100)
-  let securityScore = 15; // base account
+  let securityScore = 15;
   if (hasPassword) securityScore += 15;
   if (emailVerified) securityScore += 15;
-  if (discordId || githubId) securityScore += 15;
+  if (discordId || githubId) securityScore += 10;
   if (discordId && githubId) securityScore += 5;
-  if (twoFactorEnabled) securityScore += 35;
+  if (twoFactorEnabled) securityScore += 30;
+  if (passkeyCount > 0) securityScore += 15;
   securityScore = Math.min(100, securityScore);
 
   return {
-    userId: session.user.id,
-    sessionId: session.session.id,
-    name: String(userDoc?.name || session.user.name || "User"),
+    userId: resolvedUserId,
+    sessionId: params.sessionId,
+    name: String(userDoc?.name || params.fallbackName || "User"),
     username: typeof userDoc?.username === "string" ? userDoc.username : null,
     bio: typeof userDoc?.bio === "string" ? userDoc.bio : null,
-    isPublicProfile: userDoc?.isPublicProfile !== false,
-    showPublicSocials: userDoc?.showPublicSocials !== false,
-    showPublicBadges: userDoc?.showPublicBadges !== false,
+    isPublicProfile: privacy.profile !== "private",
+    showPublicSocials: privacy.socials !== "private",
+    showPublicBadges: privacy.badges !== "private",
+    privacy,
+    appearance,
+    gamingIds,
+    notifications,
     verification,
     email: resolvedEmail,
     emailVerified,
-    image: (userDoc?.image as string | null) ?? session.user.image ?? null,
+    image: (userDoc?.image as string | null) ?? params.fallbackImage ?? null,
     discordId,
     discordUsername,
     githubId,
     githubUsername,
     hasPassword,
     twoFactorEnabled,
+    passkeyCount,
+    lastLoginMethod:
+      typeof userDoc?.lastLoginMethod === "string"
+        ? userDoc.lastLoginMethod
+        : null,
     securityScore,
     linkedProviders,
     linkedAccounts,
@@ -407,8 +459,71 @@ export async function getAuthSession(): Promise<AuthSessionContext | null> {
     isOwner: roleState.isOwner,
     isAdmin: roleState.isAdmin,
     isHead: roleState.isHead,
+    ban,
+    scheduledDeletion,
+    impersonation: params.impersonation,
     createdAt: userDoc?.createdAt
       ? new Date(userDoc.createdAt as string | Date).toISOString()
       : null,
   };
+}
+
+/**
+ * Returns the real underlying authenticated user, ignoring any active impersonation cookie.
+ */
+export async function getRealAuthSession(): Promise<AuthSessionContext | null> {
+  await getMongoClient();
+  const hdrs = await headers();
+  const session = await auth.api.getSession({ headers: hdrs });
+  if (!session?.user) return null;
+
+  return buildContextForUser({
+    targetUserId: session.user.id,
+    sessionId: session.session.id,
+    fallbackName: session.user.name,
+    fallbackEmail: session.user.email,
+    fallbackEmailVerified: session.user.emailVerified,
+    fallbackImage: session.user.image,
+    fallbackTwoFactor: Boolean(
+      (session.user as unknown as Record<string, unknown>).twoFactorEnabled
+    ),
+    impersonation: null,
+  });
+}
+
+/**
+ * Returns the active session context (including impersonated target if an Admin/Head enabled safe impersonation).
+ */
+export async function getAuthSession(): Promise<AuthSessionContext | null> {
+  const realCtx = await getRealAuthSession();
+  if (!realCtx) return null;
+
+  try {
+    const cookieStore = await cookies();
+    const rawImp = cookieStore.get(IMPERSONATION_COOKIE)?.value;
+    if (rawImp && realCtx.isAdmin) {
+      const payload = verifyImpersonationToken(rawImp);
+      if (
+        payload &&
+        payload.adminUserId === realCtx.userId &&
+        payload.targetUserId !== realCtx.userId
+      ) {
+        const targetCtx = await buildContextForUser({
+          targetUserId: payload.targetUserId,
+          sessionId: realCtx.sessionId,
+          impersonation: {
+            active: true,
+            adminUserId: realCtx.userId,
+            adminName: realCtx.name,
+            adminEmail: realCtx.email,
+          },
+        });
+        if (targetCtx) return targetCtx;
+      }
+    }
+  } catch {
+    // ignore cookie errors in static contexts
+  }
+
+  return realCtx;
 }

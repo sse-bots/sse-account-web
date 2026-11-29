@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Edit3,
   ExternalLink,
+  Gamepad2,
   ShieldCheck,
   Sparkles,
   User,
@@ -19,6 +20,7 @@ import { BadgeShowcase } from "@/components/BadgeShowcase";
 import { CopyButton } from "@/components/CopyButton";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import type { PublicUserProfile } from "@/lib/public-profile";
+import { BANNER_PRESETS } from "@/lib/account-features";
 
 export function PublicProfileView({
   profile,
@@ -53,10 +55,73 @@ export function PublicProfileView({
       })
     : null;
 
+  const preset =
+    BANNER_PRESETS.find((p) => p.id === profile.appearance?.bannerPreset) ||
+    BANNER_PRESETS[0];
+
+  const bannerStyle: React.CSSProperties = profile.appearance?.bannerUrl
+    ? {
+        backgroundImage: `url(${profile.appearance.bannerUrl})`,
+        backgroundSize: "cover",
+        backgroundPosition: "center",
+      }
+    : preset.css
+      ? { backgroundImage: preset.css }
+      : {};
+
+  const accentBorderStyle: React.CSSProperties | undefined = profile.appearance
+    ?.accentColor
+    ? { borderColor: `${profile.appearance.accentColor}66` }
+    : undefined;
+
+  const gamingEntries: Array<{
+    game: string;
+    value: string;
+    color: string;
+  }> = [];
+
+  if (profile.gamingIds?.freeFireUid) {
+    gamingEntries.push({
+      game: "Free Fire UID",
+      value: profile.gamingIds.freeFireUid,
+      color: "#f97316",
+    });
+  }
+  if (profile.gamingIds?.mechArenaId) {
+    gamingEntries.push({
+      game: "Mech Arena ID",
+      value: profile.gamingIds.mechArenaId,
+      color: "#06b6d4",
+    });
+  }
+  if (profile.gamingIds?.minecraftIgn) {
+    gamingEntries.push({
+      game: "Minecraft IGN",
+      value: profile.gamingIds.minecraftIgn,
+      color: "#22c55e",
+    });
+  }
+  if (profile.gamingIds?.customGameId) {
+    gamingEntries.push({
+      game: profile.gamingIds.customGameLabel || "Game ID",
+      value: profile.gamingIds.customGameId,
+      color: "#a855f7",
+    });
+  }
+
   return (
     <div className="mx-auto max-w-4xl space-y-6">
-      <section className="overflow-hidden rounded-3xl border border-slate-800 bg-slate-900/70 shadow-2xl">
-        <div className="sse-profile-banner relative z-0 h-28 border-b border-slate-800/80 sm:h-36">
+      <section
+        className="overflow-hidden rounded-3xl border border-slate-800 bg-slate-900/70 shadow-2xl"
+        style={accentBorderStyle}
+      >
+        <div
+          className="sse-profile-banner relative z-0 aspect-[17/6] max-h-56 w-full border-b border-slate-800/80"
+          style={bannerStyle}
+        >
+          {profile.appearance?.bannerUrl && (
+            <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/15 to-transparent" />
+          )}
           <div className="absolute right-3.5 top-3.5 z-10 flex items-center gap-2 sm:right-5 sm:top-4">
             <CopyButton value={profileUrl} label="Share Profile" />
             {isOwnProfile && (
@@ -79,9 +144,21 @@ export function PublicProfileView({
                 src={profile.image}
                 alt={profile.name}
                 className="h-24 w-24 shrink-0 rounded-3xl border-4 border-[#0c0f17] bg-slate-900 object-cover shadow-xl sm:h-28 sm:w-28"
+                style={
+                  profile.appearance?.accentColor
+                    ? { boxShadow: `0 0 0 2px ${profile.appearance.accentColor}` }
+                    : undefined
+                }
               />
             ) : (
-              <div className="flex h-24 w-24 shrink-0 items-center justify-center rounded-3xl border-4 border-[#0c0f17] bg-indigo-600 text-3xl font-extrabold text-white shadow-xl sm:h-28 sm:w-28">
+              <div
+                className="flex h-24 w-24 shrink-0 items-center justify-center rounded-3xl border-4 border-[#0c0f17] bg-indigo-600 text-3xl font-extrabold text-white shadow-xl sm:h-28 sm:w-28"
+                style={
+                  profile.appearance?.accentColor
+                    ? { backgroundColor: profile.appearance.accentColor }
+                    : undefined
+                }
+              >
                 <User className="h-11 w-11" />
               </div>
             )}
@@ -120,7 +197,14 @@ export function PublicProfileView({
             </h1>
 
             <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
-              <span className="font-mono font-semibold text-indigo-400">
+              <span
+                className="font-mono font-semibold text-indigo-400"
+                style={
+                  profile.appearance?.accentColor
+                    ? { color: profile.appearance.accentColor }
+                    : undefined
+                }
+              >
                 @{profile.username}
               </span>
               {joinedLabel && (
@@ -205,6 +289,47 @@ export function PublicProfileView({
         <BadgeShowcase allBadges={profile.badges} editable={false} />
       ) : (
         <div className="space-y-6">
+          {/* Global Gaming IDs Showcase */}
+          {gamingEntries.length > 0 && (
+            <section className="space-y-3 rounded-3xl border border-slate-800 bg-slate-900/60 p-5 sm:p-6">
+              <div className="flex items-center gap-2">
+                <Gamepad2 className="h-4 w-4 text-indigo-400" />
+                <h2 className="text-sm font-bold text-white">
+                  Gaming Profiles
+                </h2>
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {gamingEntries.map((g) => (
+                  <div
+                    key={g.game}
+                    className="flex items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-950/70 p-3.5"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
+                        style={{
+                          backgroundColor: `${g.color}22`,
+                          color: g.color,
+                        }}
+                      >
+                        <Gamepad2 className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-semibold text-slate-400">
+                          {g.game}
+                        </div>
+                        <div className="truncate font-mono text-xs font-bold text-white">
+                          {g.value}
+                        </div>
+                      </div>
+                    </div>
+                    <CopyButton value={g.value} label="Copy" />
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
           {(profile.socials.discord || profile.socials.github) && (
             <section className="space-y-3 rounded-3xl border border-slate-800 bg-slate-900/60 p-5 sm:p-6">
               <h2 className="text-sm font-bold text-white">

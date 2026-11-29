@@ -4,10 +4,14 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   Award,
+  Check,
   CheckCircle2,
   ExternalLink,
+  Eye,
+  Gamepad2,
   Globe,
   Link2,
+  Palette,
   Save,
   ShieldCheck,
   User,
@@ -16,6 +20,11 @@ import { useAuth } from "@/components/AuthContext";
 import { CopyButton } from "@/components/CopyButton";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { SITE_SETTINGS } from "@/lib/site-settings";
+import {
+  BANNER_PRESETS,
+  PROFILE_ACCENT_SWATCHES,
+  type SectionVisibility,
+} from "@/lib/account-features";
 
 interface ConnectedAppRow {
   id: string;
@@ -26,6 +35,12 @@ interface ConnectedAppRow {
   connectionType?: "trusted" | "authorized";
   createdAt: string | null;
 }
+
+const VISIBILITY_OPTIONS: Array<{ value: SectionVisibility; label: string }> = [
+  { value: "public", label: "Public (Anyone)" },
+  { value: "signed_in", label: "Signed-in SSE Users" },
+  { value: "private", label: "Private (Only Me)" },
+];
 
 export default function AccountProfilePage() {
   const { user, refreshUser } = useAuth();
@@ -39,9 +54,25 @@ export default function AccountProfilePage() {
   const [email, setEmail] = useState("");
   const [bio, setBio] = useState("");
   const [image, setImage] = useState("");
-  const [isPublicProfile, setIsPublicProfile] = useState(true);
-  const [showPublicSocials, setShowPublicSocials] = useState(true);
-  const [showPublicBadges, setShowPublicBadges] = useState(true);
+
+  // Gaming IDs
+  const [freeFireUid, setFreeFireUid] = useState("");
+  const [mechArenaId, setMechArenaId] = useState("");
+  const [minecraftIgn, setMinecraftIgn] = useState("");
+  const [customGameLabel, setCustomGameLabel] = useState("");
+  const [customGameId, setCustomGameId] = useState("");
+
+  // 17:6 Profile Appearance
+  const [bannerUrl, setBannerUrl] = useState("");
+  const [bannerPreset, setBannerPreset] = useState("default");
+  const [accentColor, setAccentColor] = useState("");
+
+  // Per-Section Privacy
+  const [privProfile, setPrivProfile] = useState<SectionVisibility>("public");
+  const [privSocials, setPrivSocials] = useState<SectionVisibility>("public");
+  const [privGaming, setPrivGaming] = useState<SectionVisibility>("public");
+  const [privBadges, setPrivBadges] = useState<SectionVisibility>("public");
+
   const [origin, setOrigin] = useState("");
 
   useEffect(() => {
@@ -51,9 +82,22 @@ export default function AccountProfilePage() {
     setEmail(user.email || "");
     setBio(user.bio || "");
     setImage(user.image || "");
-    setIsPublicProfile(user.isPublicProfile !== false);
-    setShowPublicSocials(user.showPublicSocials !== false);
-    setShowPublicBadges(user.showPublicBadges !== false);
+
+    setFreeFireUid(user.gamingIds?.freeFireUid || "");
+    setMechArenaId(user.gamingIds?.mechArenaId || "");
+    setMinecraftIgn(user.gamingIds?.minecraftIgn || "");
+    setCustomGameLabel(user.gamingIds?.customGameLabel || "");
+    setCustomGameId(user.gamingIds?.customGameId || "");
+
+    setBannerUrl(user.appearance?.bannerUrl || "");
+    setBannerPreset(user.appearance?.bannerPreset || "default");
+    setAccentColor(user.appearance?.accentColor || "");
+
+    setPrivProfile(user.privacy?.profile || (user.isPublicProfile ? "public" : "private"));
+    setPrivSocials(user.privacy?.socials || (user.showPublicSocials ? "public" : "private"));
+    setPrivGaming(user.privacy?.gaming || "public");
+    setPrivBadges(user.privacy?.badges || (user.showPublicBadges ? "public" : "private"));
+
     if (typeof window !== "undefined") setOrigin(window.location.origin);
 
     fetch("/api/account/consents", {
@@ -77,7 +121,31 @@ export default function AccountProfilePage() {
         method: "PATCH",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, username, email, bio, image, isPublicProfile, showPublicSocials, showPublicBadges }),
+        body: JSON.stringify({
+          name,
+          username,
+          email,
+          bio,
+          image,
+          privacy: {
+            profile: privProfile,
+            socials: privSocials,
+            gaming: privGaming,
+            badges: privBadges,
+          },
+          appearance: {
+            bannerUrl: bannerUrl.trim() || "",
+            bannerPreset,
+            accentColor: accentColor.trim() || "",
+          },
+          gamingIds: {
+            freeFireUid: freeFireUid.trim() || null,
+            mechArenaId: mechArenaId.trim() || null,
+            minecraftIgn: minecraftIgn.trim() || null,
+            customGameLabel: customGameLabel.trim() || null,
+            customGameId: customGameId.trim() || null,
+          },
+        }),
       });
       const j = await res.json();
       if (!res.ok) {
@@ -101,15 +169,32 @@ export default function AccountProfilePage() {
   const isGitHubLinked =
     Boolean(user.githubId) || user.linkedProviders.includes("github");
 
+  const activePreset =
+    BANNER_PRESETS.find((p) => p.id === bannerPreset) || BANNER_PRESETS[0];
+  const liveBannerStyle: React.CSSProperties = bannerUrl.trim()
+    ? {
+        backgroundImage: `url(${bannerUrl.trim()})`,
+        backgroundSize: "cover",
+        backgroundPosition: "center",
+      }
+    : activePreset.css
+      ? { backgroundImage: activePreset.css }
+      : {};
+
   return (
     <div className="space-y-6">
-      {/* Discord/GitHub-Style Profile Banner Card */}
+      {/* Live Profile Banner Card */}
       <section className="overflow-hidden rounded-3xl border border-slate-800 bg-slate-900/70">
-        {/* Accent Cover Strip */}
-        <div className="sse-profile-banner relative z-0 h-24 border-b border-slate-800/80 sm:h-28" />
+        <div
+          className="sse-profile-banner relative z-0 aspect-[17/6] max-h-44 w-full border-b border-slate-800/80"
+          style={liveBannerStyle}
+        >
+          {bannerUrl.trim() && (
+            <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />
+          )}
+        </div>
 
         <div className="relative z-10 px-5 pb-6 sm:px-6">
-          {/* Avatar + Desktop Roles Row */}
           <div className="-mt-11 flex items-end justify-between gap-4 sm:-mt-12">
             {image ? (
               // eslint-disable-next-line @next/next/no-img-element
@@ -117,9 +202,17 @@ export default function AccountProfilePage() {
                 src={image}
                 alt={name}
                 className="h-20 w-20 shrink-0 rounded-2xl border-4 border-[#0c0f17] bg-slate-900 object-cover shadow-xl sm:h-24 sm:w-24"
+                style={
+                  accentColor
+                    ? { boxShadow: `0 0 0 2px ${accentColor}` }
+                    : undefined
+                }
               />
             ) : (
-              <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl border-4 border-[#0c0f17] bg-indigo-600 text-2xl font-extrabold text-white shadow-xl sm:h-24 sm:w-24">
+              <div
+                className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl border-4 border-[#0c0f17] bg-indigo-600 text-2xl font-extrabold text-white shadow-xl sm:h-24 sm:w-24"
+                style={accentColor ? { backgroundColor: accentColor } : undefined}
+              >
                 <User className="h-9 w-9" />
               </div>
             )}
@@ -158,7 +251,6 @@ export default function AccountProfilePage() {
             </div>
           </div>
 
-          {/* Name, Admin/Head Verified Check & Email — cleanly below cover banner */}
           <div className="mt-3.5 min-w-0">
             <h2 className="inline-flex max-w-full flex-wrap items-center gap-1.5 break-words text-xl font-extrabold leading-tight text-white sm:text-2xl">
               <span>{name || user.name}</span>
@@ -172,40 +264,6 @@ export default function AccountProfilePage() {
               {user.username ? `@${user.username} · ` : ""}
               {email || user.email}
             </p>
-
-            {/* Mobile Roles & 2FA Pill */}
-            <div className="mt-3 flex flex-wrap items-center gap-2 sm:hidden">
-              {user.twoFactorEnabled ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-bold text-emerald-300">
-                  <ShieldCheck className="h-3.5 w-3.5" />
-                  2-Step Protected
-                </span>
-              ) : (
-                <Link
-                  href="/account/security"
-                  className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-3 py-1 text-xs font-bold text-amber-300 hover:bg-amber-500/25"
-                >
-                  Enable 2-Step →
-                </Link>
-              )}
-
-              {(user.roleDetails && user.roleDetails.length > 0
-                ? user.roleDetails
-                : [{ slug: user.role || "member", name: user.role || "Member", color: "#10b981" }]
-              ).map((r) => (
-                <span
-                  key={r.slug}
-                  className="rounded-full px-3 py-1 text-xs font-bold"
-                  style={{
-                    backgroundColor: `${r.color}22`,
-                    color: r.color,
-                    border: `1px solid ${r.color}55`,
-                  }}
-                >
-                  {r.name}
-                </span>
-              ))}
-            </div>
           </div>
 
           {bio && (
@@ -220,9 +278,11 @@ export default function AccountProfilePage() {
               <>
                 <div className="min-w-0">
                   <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                    Your Public Profile URL{" "}
-                    {!user.isPublicProfile && (
-                      <span className="ml-1 text-amber-400">(Private)</span>
+                    Public Profile URL &amp; Discord Card{" "}
+                    {privProfile !== "public" && (
+                      <span className="ml-1 text-amber-400">
+                        ({privProfile === "signed_in" ? "Signed-In Only" : "Private"})
+                      </span>
                     )}
                   </div>
                   <code className="block truncate font-mono text-xs text-indigo-300">
@@ -246,13 +306,13 @@ export default function AccountProfilePage() {
             ) : (
               <div className="text-xs text-slate-400">
                 Set an <strong className="text-white">{SITE_SETTINGS.brandPrefix} Username</strong>{" "}
-                in Personal Information below to activate your public profile page at{" "}
+                below to activate your public profile and dynamic Discord embed card at{" "}
                 <code className="text-indigo-300">/u/your-username</code>.
               </div>
             )}
           </div>
 
-          {/* 3 Quick-Stat Tiles (2-up + 1-wide on mobile so labels never overflow!) */}
+          {/* 3 Quick-Stat Tiles */}
           <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3">
             <Link
               href="/account/security"
@@ -266,7 +326,11 @@ export default function AccountProfilePage() {
                   {user.securityScore}%
                 </span>
                 <span className="text-[11px] text-slate-400">
-                  {user.twoFactorEnabled ? "Strong" : "Boost"}
+                  {user.passkeyCount > 0
+                    ? `${user.passkeyCount} Passkey`
+                    : user.twoFactorEnabled
+                      ? "Strong"
+                      : "Boost"}
                 </span>
               </div>
             </Link>
@@ -300,16 +364,14 @@ export default function AccountProfilePage() {
                 <span className="text-xl font-extrabold text-emerald-400">
                   {user.linkedAccounts.length + connectedApps.length}
                 </span>
-                <span className="text-[11px] text-slate-400">
-                  Active
-                </span>
+                <span className="text-[11px] text-slate-400">Active</span>
               </div>
             </Link>
           </div>
         </div>
       </section>
 
-      {/* Dedicated Connections Section (Fixes missing connections on /account!) */}
+      {/* Connections Preview */}
       <section className="space-y-4 rounded-3xl border border-slate-800 bg-slate-900/60 p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -320,8 +382,7 @@ export default function AccountProfilePage() {
               </h3>
             </div>
             <p className="mt-0.5 text-xs text-slate-400">
-              Social sign-in accounts and {SITE_SETTINGS.brandPrefix} websites
-              actively connected to your profile.
+              Social sign-in accounts and {SITE_SETTINGS.brandPrefix} websites actively connected to your profile.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -340,7 +401,6 @@ export default function AccountProfilePage() {
           </div>
         </div>
 
-        {/* Social Connections Grid */}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="flex items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-950/70 p-4">
             <div className="flex min-w-0 items-center gap-3">
@@ -407,7 +467,6 @@ export default function AccountProfilePage() {
           </div>
         </div>
 
-        {/* Connected SSE Apps Preview */}
         {connectedApps.length > 0 && (
           <div className="space-y-2 border-t border-slate-800/80 pt-4">
             <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
@@ -455,141 +514,337 @@ export default function AccountProfilePage() {
         </div>
       )}
 
-      {/* Personal Information Form */}
-      <form
-        onSubmit={handleSave}
-        className="space-y-4 rounded-3xl border border-slate-800 bg-slate-900/60 p-4 sm:p-6"
-      >
-        <h3 className="text-base font-bold text-white">Personal Information</h3>
+      {/* Unified Profile, Gaming IDs, Banner & Privacy Form */}
+      <form onSubmit={handleSave} className="space-y-6">
+        {/* 1. Personal Information */}
+        <section className="space-y-4 rounded-3xl border border-slate-800 bg-slate-900/60 p-4 sm:p-6">
+          <h3 className="text-base font-bold text-white">Personal Information</h3>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-300">
-              Display Name *
-            </label>
-            <input
-              required
-              minLength={2}
-              maxLength={64}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 text-xs text-white focus:border-indigo-500 focus:outline-none"
-            />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-300">
+                Display Name *
+              </label>
+              <input
+                required
+                minLength={2}
+                maxLength={64}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 text-xs text-white focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-300">
+                {SITE_SETTINGS.brandPrefix} Username (optional)
+              </label>
+              <input
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="e.g. sseworld"
+                className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 text-xs text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-300">
+                Primary Email *
+              </label>
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 text-xs text-white focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-300">
+                Avatar Image URL (1:1 optional)
+              </label>
+              <input
+                value={image}
+                onChange={(e) => setImage(e.target.value)}
+                placeholder="https://..."
+                className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 text-xs text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
           </div>
 
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-300">
-              {SITE_SETTINGS.brandPrefix} Username (optional)
+              Short Bio (optional)
             </label>
-            <input
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder="e.g. shashikant.sse"
+            <textarea
+              rows={3}
+              maxLength={240}
+              value={bio}
+              onChange={(e) => setBio(e.target.value)}
+              placeholder="Tell SSE communities a little about yourself..."
               className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 text-xs text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
             />
           </div>
-        </div>
+        </section>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-300">
-              Primary Email *
-            </label>
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 text-xs text-white focus:border-indigo-500 focus:outline-none"
-            />
+        {/* 2. Global Gaming IDs (Single Source of Truth) */}
+        <section className="space-y-4 rounded-3xl border border-slate-800 bg-slate-900/60 p-4 sm:p-6">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-2">
+                <Gamepad2 className="h-4 w-4 text-indigo-400" />
+                <h3 className="text-base font-bold text-white">
+                  Global Gaming IDs
+                </h3>
+              </div>
+              <p className="mt-0.5 text-xs text-slate-400">
+                Save your in-game IDs once. Exposed via the{" "}
+                <code className="text-indigo-300">sse:gaming</code> OAuth scope
+                so SSE Tournament and giveaway bots auto-fill registrations.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-300">
+                Free Fire UID
+              </label>
+              <input
+                maxLength={32}
+                value={freeFireUid}
+                onChange={(e) => setFreeFireUid(e.target.value)}
+                placeholder="e.g. 2481920412"
+                className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 font-mono text-xs text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-300">
+                Mech Arena ID
+              </label>
+              <input
+                maxLength={32}
+                value={mechArenaId}
+                onChange={(e) => setMechArenaId(e.target.value)}
+                placeholder="e.g. 58291042"
+                className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 font-mono text-xs text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-300">
+                Minecraft IGN
+              </label>
+              <input
+                maxLength={32}
+                value={minecraftIgn}
+                onChange={(e) => setMinecraftIgn(e.target.value)}
+                placeholder="e.g. SSE_Player"
+                className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 font-mono text-xs text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-300">
+                Custom Game Name (optional)
+              </label>
+              <input
+                maxLength={32}
+                value={customGameLabel}
+                onChange={(e) => setCustomGameLabel(e.target.value)}
+                placeholder="e.g. BGMI, Valorant, Clash Royale"
+                className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 text-xs text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-300">
+                Custom Game ID / Tag (optional)
+              </label>
+              <input
+                maxLength={48}
+                value={customGameId}
+                onChange={(e) => setCustomGameId(e.target.value)}
+                placeholder="e.g. Player#IND"
+                className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 font-mono text-xs text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* 3. Public Profile Banner (17:6) & Accent Colour */}
+        <section className="space-y-4 rounded-3xl border border-slate-800 bg-slate-900/60 p-4 sm:p-6">
+          <div className="flex items-center gap-2">
+            <Palette className="h-4 w-4 text-indigo-400" />
+            <h3 className="text-base font-bold text-white">
+              Public Profile Banner (17:6) &amp; Accent
+            </h3>
           </div>
 
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-300">
-              Avatar Image URL (optional)
+              Custom 17:6 Banner Image URL (optional — overrides gradient preset)
             </label>
             <input
-              value={image}
-              onChange={(e) => setImage(e.target.value)}
-              placeholder="https://..."
+              value={bannerUrl}
+              onChange={(e) => setBannerUrl(e.target.value)}
+              placeholder="https://... (recommended 1700x600)"
               className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 text-xs text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
             />
           </div>
-        </div>
 
-        <div>
-          <label className="mb-1 block text-xs font-medium text-slate-300">
-            Short Bio (optional)
-          </label>
-          <textarea
-            rows={3}
-            maxLength={240}
-            value={bio}
-            onChange={(e) => setBio(e.target.value)}
-            placeholder="Tell SSE communities a little about yourself..."
-            className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 text-xs text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
-          />
-        </div>
+          <div>
+            <label className="mb-2 block text-xs font-medium text-slate-300">
+              Built-In Banner Presets
+            </label>
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+              {BANNER_PRESETS.map((p) => {
+                const active = bannerPreset === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setBannerPreset(p.id)}
+                    className={`overflow-hidden rounded-2xl border p-1.5 text-left transition ${
+                      active
+                        ? "border-indigo-500 ring-2 ring-indigo-500/40"
+                        : "border-slate-800 hover:border-slate-700"
+                    }`}
+                  >
+                    <div
+                      className="sse-profile-banner h-10 w-full rounded-xl"
+                      style={p.css ? { backgroundImage: p.css } : undefined}
+                    />
+                    <div className="mt-1.5 flex items-center justify-between px-1 text-[11px] font-semibold text-slate-200">
+                      <span>{p.label}</span>
+                      {active && <Check className="h-3.5 w-3.5 text-indigo-400" />}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
-        <div className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-800 bg-slate-950/60 p-4 sm:grid-cols-3">
-          <label className="flex cursor-pointer items-start gap-2.5 text-xs text-slate-300">
-            <input
-              type="checkbox"
-              checked={isPublicProfile}
-              onChange={(e) => setIsPublicProfile(e.target.checked)}
-              className="mt-0.5 h-4 w-4 accent-indigo-500"
-            />
-            <span>
-              <strong className="block text-white">Public Profile Page</strong>
-              Allow anyone to view your profile at{" "}
-              <code className="text-indigo-300">/u/{username || "username"}</code>.
-            </span>
-          </label>
+          <div>
+            <label className="mb-2 block text-xs font-medium text-slate-300">
+              Profile Accent Highlight (also styles your Discord OG preview card)
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setAccentColor("")}
+                className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
+                  !accentColor
+                    ? "border-indigo-500 bg-indigo-500/20 text-indigo-300"
+                    : "border-slate-800 bg-slate-950 text-slate-400"
+                }`}
+              >
+                Auto
+              </button>
+              {PROFILE_ACCENT_SWATCHES.map((sw) => (
+                <button
+                  key={sw}
+                  type="button"
+                  onClick={() => setAccentColor(sw)}
+                  className={`flex h-7 w-7 items-center justify-center rounded-full border transition ${
+                    accentColor.toLowerCase() === sw.toLowerCase()
+                      ? "scale-110 border-white ring-2 ring-indigo-400"
+                      : "border-slate-700"
+                  }`}
+                  style={{ backgroundColor: sw }}
+                >
+                  {accentColor.toLowerCase() === sw.toLowerCase() && (
+                    <Check className="h-3.5 w-3.5 text-white" />
+                  )}
+                </button>
+              ))}
+            </div>
+          </div>
+        </section>
 
-          <label className="flex cursor-pointer items-start gap-2.5 text-xs text-slate-300">
-            <input
-              type="checkbox"
-              checked={showPublicSocials}
-              onChange={(e) => setShowPublicSocials(e.target.checked)}
-              className="mt-0.5 h-4 w-4 accent-indigo-500"
-            />
-            <span>
-              <strong className="block text-white">Show Linked Socials</strong>
-              Display your Discord handle &amp; GitHub link on your public profile.
-            </span>
-          </label>
+        {/* 4. Granular Per-Section Privacy Controls */}
+        <section className="space-y-4 rounded-3xl border border-slate-800 bg-slate-900/60 p-4 sm:p-6">
+          <div className="flex items-center gap-2">
+            <Eye className="h-4 w-4 text-indigo-400" />
+            <h3 className="text-base font-bold text-white">
+              Profile Privacy Controls
+            </h3>
+          </div>
+          <p className="text-xs text-slate-400">
+            Choose independently who can view your profile page, linked Discord / GitHub handles, Gaming IDs, and Achievements.
+          </p>
 
-          <label className="flex cursor-pointer items-start gap-2.5 text-xs text-slate-300">
-            <input
-              type="checkbox"
-              checked={showPublicBadges}
-              onChange={(e) => setShowPublicBadges(e.target.checked)}
-              className="mt-0.5 h-4 w-4 accent-indigo-500"
-            />
-            <span>
-              <strong className="block text-white">Show Badges Tab</strong>
-              Display your GitHub-style Achievements &amp; Highlights publicly.
-            </span>
-          </label>
-        </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {(
+              [
+                {
+                  label: "Overall Profile Page (/u/username)",
+                  value: privProfile,
+                  set: setPrivProfile,
+                },
+                {
+                  label: "Linked Discord & GitHub",
+                  value: privSocials,
+                  set: setPrivSocials,
+                },
+                {
+                  label: "Global Gaming IDs",
+                  value: privGaming,
+                  set: setPrivGaming,
+                },
+                {
+                  label: "Badges & Achievements Tab",
+                  value: privBadges,
+                  set: setPrivBadges,
+                },
+              ] as const
+            ).map((row) => (
+              <div
+                key={row.label}
+                className="flex flex-col justify-between gap-2 rounded-2xl border border-slate-800 bg-slate-950/60 p-3.5"
+              >
+                <label className="text-xs font-semibold text-white">
+                  {row.label}
+                </label>
+                <select
+                  value={row.value}
+                  onChange={(e) => row.set(e.target.value as SectionVisibility)}
+                  className="w-full rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
+                >
+                  {VISIBILITY_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ))}
+          </div>
 
-        <div className="flex items-center gap-3 pt-1">
-          <button
-            type="submit"
-            disabled={saving}
-            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
-          >
-            <Save className="h-4 w-4" />
-            {saving ? "Saving..." : "Save Profile Changes"}
-          </button>
+          <div className="flex items-center gap-3 pt-2">
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+            >
+              <Save className="h-4 w-4" />
+              {saving ? "Saving..." : "Save All Profile Changes"}
+            </button>
 
-          {saved && (
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-400">
-              <CheckCircle2 className="h-4 w-4" />
-              Profile updated!
-            </span>
-          )}
-        </div>
+            {saved && (
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-400">
+                <CheckCircle2 className="h-4 w-4" />
+                Profile, Gaming IDs &amp; privacy saved!
+              </span>
+            )}
+          </div>
+        </section>
       </form>
     </div>
   );

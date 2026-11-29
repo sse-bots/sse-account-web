@@ -3,9 +3,12 @@ import type { Document, Filter } from "mongodb";
 import { z } from "zod";
 import { getAuthSession } from "@/lib/session";
 import { getAuthCollections, userDocMatch, userIdFilter } from "@/lib/mongodb";
+import { BANNER_PRESETS, normalizeGamingIds } from "@/lib/account-features";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+const visibilityEnum = z.enum(["public", "signed_in", "private"]);
 
 const updateProfileSchema = z.object({
   name: z
@@ -33,6 +36,46 @@ const updateProfileSchema = z.object({
   isPublicProfile: z.boolean().optional(),
   showPublicSocials: z.boolean().optional(),
   showPublicBadges: z.boolean().optional(),
+  privacy: z
+    .object({
+      profile: visibilityEnum,
+      socials: visibilityEnum,
+      gaming: visibilityEnum,
+      badges: visibilityEnum,
+    })
+    .optional(),
+  appearance: z
+    .object({
+      bannerUrl: z
+        .string()
+        .trim()
+        .refine(
+          (v) => v === "" || /^https?:\/\/.+/i.test(v),
+          "Banner image URL must start with http:// or https://"
+        )
+        .optional()
+        .nullable(),
+      bannerPreset: z.string().trim().max(32).optional(),
+      accentColor: z
+        .string()
+        .trim()
+        .refine(
+          (v) => v === "" || /^#[0-9a-fA-F]{6}$/.test(v),
+          "Accent color must be a 6-digit hex code."
+        )
+        .optional()
+        .nullable(),
+    })
+    .optional(),
+  gamingIds: z
+    .object({
+      freeFireUid: z.string().trim().max(32).optional().nullable(),
+      mechArenaId: z.string().trim().max(32).optional().nullable(),
+      minecraftIgn: z.string().trim().max(32).optional().nullable(),
+      customGameLabel: z.string().trim().max(32).optional().nullable(),
+      customGameId: z.string().trim().max(48).optional().nullable(),
+    })
+    .optional(),
 });
 
 export async function GET() {
@@ -57,7 +100,19 @@ export async function PATCH(req: Request) {
     );
   }
 
-  const { name, username, email, bio, image, isPublicProfile, showPublicSocials, showPublicBadges } = parsed.data;
+  const {
+    name,
+    username,
+    email,
+    bio,
+    image,
+    isPublicProfile,
+    showPublicSocials,
+    showPublicBadges,
+    privacy,
+    appearance,
+    gamingIds,
+  } = parsed.data;
   const cleanEmail = email.toLowerCase();
   const cleanUsername = username ? username.toLowerCase() : null;
   const { users } = await getAuthCollections();
@@ -93,24 +148,49 @@ export async function PATCH(req: Request) {
     }
   }
 
+  const updates: Record<string, unknown> = {
+    name,
+    username: cleanUsername,
+    email: cleanEmail,
+    ...(cleanEmail !== ctx.email.toLowerCase() ? { emailVerified: false } : {}),
+    bio: bio || null,
+    image: image || null,
+    updatedAt: new Date(),
+  };
+
+  if (privacy) {
+    updates.privacy = privacy;
+    updates.isPublicProfile = privacy.profile !== "private";
+    updates.showPublicSocials = privacy.socials !== "private";
+    updates.showPublicBadges = privacy.badges !== "private";
+  } else {
+    if (isPublicProfile !== undefined) updates.isPublicProfile = isPublicProfile;
+    if (showPublicSocials !== undefined)
+      updates.showPublicSocials = showPublicSocials;
+    if (showPublicBadges !== undefined) {
+      updates.showPublicBadges = showPublicBadges;
+      updates["privacy.badges"] = showPublicBadges ? "public" : "private";
+    }
+  }
+
+  if (appearance) {
+    const preset = BANNER_PRESETS.some((p) => p.id === appearance.bannerPreset)
+      ? appearance.bannerPreset
+      : "default";
+    updates.appearance = {
+      bannerUrl: appearance.bannerUrl ? appearance.bannerUrl.trim() : null,
+      bannerPreset: preset,
+      accentColor: appearance.accentColor ? appearance.accentColor.trim() : null,
+    };
+  }
+
+  if (gamingIds) {
+    updates.gamingIds = normalizeGamingIds(gamingIds);
+  }
+
   await users.updateOne(
     userDocMatch(ctx.userId) as unknown as Filter<Document>,
-    {
-      $set: {
-        name,
-        username: cleanUsername,
-        email: cleanEmail,
-        ...(cleanEmail !== ctx.email.toLowerCase()
-          ? { emailVerified: false }
-          : {}),
-        bio: bio || null,
-        image: image || null,
-        ...(isPublicProfile !== undefined ? { isPublicProfile } : {}),
-        ...(showPublicSocials !== undefined ? { showPublicSocials } : {}),
-        ...(showPublicBadges !== undefined ? { showPublicBadges } : {}),
-        updatedAt: new Date(),
-      },
-    }
+    { $set: updates }
   );
 
   return NextResponse.json({ ok: true });

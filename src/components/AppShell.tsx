@@ -4,12 +4,16 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  AlertTriangle,
   ArrowLeft,
   Award,
+  Bell,
   Code2,
+  Eye,
   FileText,
   Globe,
   Home,
+  Key,
   KeyRound,
   LayoutDashboard,
   LogIn,
@@ -18,9 +22,11 @@ import {
   Menu,
   Monitor,
   Moon,
+  QrCode,
   Scale,
   Search,
   Shield,
+  ShieldAlert,
   Sun,
   Tag,
   User,
@@ -32,7 +38,8 @@ import { signOut } from "@/lib/auth-client";
 import { useAuth } from "@/components/AuthContext";
 import { SITE_SETTINGS } from "@/lib/site-settings";
 import { ThemeCustomizer } from "@/components/ThemeCustomizer";
-import { VerifiedBadge } from "@/components/VerifiedBadge";
+import { AppLauncher } from "@/components/AppLauncher";
+import { AccountSwitcher } from "@/components/AccountSwitcher";
 import {
   DEFAULT_THEME_STATE,
   PRIMARY_COLORS,
@@ -45,8 +52,10 @@ import {
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { user, loading: authLoading, clearUser } = useAuth();
+  const { user, loading: authLoading, refreshUser, clearUser } = useAuth();
   const [dockOpen, setDockOpen] = useState(false);
+  const [bannerBusy, setBannerBusy] = useState(false);
+
   const isFocusedAuthFlow =
     pathname.startsWith("/oauth/consent") ||
     pathname.startsWith("/two-factor") ||
@@ -110,6 +119,35 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   }
 
+  async function stopImpersonation() {
+    setBannerBusy(true);
+    try {
+      await fetch("/api/admin/impersonate", {
+        method: "DELETE",
+        credentials: "include",
+      });
+      await refreshUser();
+      window.location.assign("/admin/users");
+    } finally {
+      setBannerBusy(false);
+    }
+  }
+
+  async function cancelScheduledDeletion() {
+    setBannerBusy(true);
+    try {
+      await fetch("/api/account/delete", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "cancel" }),
+      });
+      await refreshUser();
+    } finally {
+      setBannerBusy(false);
+    }
+  }
+
   const perms = user?.permissions || [];
   const canManageOAuth = Boolean(
     user?.isAdmin || perms.includes("*") || perms.includes("oauth:manage")
@@ -130,7 +168,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     canManageOAuth || canManageEmails || perms.includes("developer:access")
   );
 
-  // Isolated Developers Portal navigation (ONLY shown when inside /developers/*)
   const developerPortalLinks = [
     { href: "/developers", label: "Overview", icon: LayoutDashboard, exact: true },
     ...(canManageOAuth
@@ -155,7 +192,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       : []),
   ];
 
-  // Standard SSE Accounts navigation (HIDDEN while inside /developers/*)
   const primaryLinks = [
     { href: "/", label: "Home", icon: Home },
     ...(user
@@ -176,6 +212,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             icon: KeyRound,
           },
           { href: "/account/apps", label: "Connected Apps", icon: Globe },
+          { href: "/account/api-keys", label: "API Keys", icon: Key },
+          { href: "/account/notifications", label: "Notifications", icon: Bell },
+          { href: "/device", label: "Device Login", icon: QrCode },
         ]
       : authLoading
         ? []
@@ -184,6 +223,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             ...(SITE_SETTINGS.features.enablePublicSignUp
               ? [{ href: "/sign-up", label: "Create Account", icon: UserPlus }]
               : []),
+            { href: "/device", label: "Device Login", icon: QrCode },
           ]),
   ];
 
@@ -247,11 +287,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     );
   }
 
+  // Show full Suspension Screen if account is banned (and not being impersonated by an admin)
+  const isSuspendedUser = Boolean(
+    user?.ban?.banned && !user?.impersonation?.active
+  );
+
   return (
     <div className="min-h-screen w-full overflow-x-clip bg-[#07090e] text-slate-100 lg:flex">
       {/* Desktop Fixed Left Sidebar */}
       <aside className="hidden border-slate-800/80 bg-[#0a0d14] lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:flex lg:w-64 lg:flex-col lg:border-r lg:border-slate-800/80 lg:bg-[#0a0d14]">
-        <div className="flex h-16 items-center justify-between border-b border-slate-800/80 px-4">
+        <div className="flex h-16 items-center justify-between gap-1 border-b border-slate-800/80 px-3.5">
           <Link
             href={isDevelopersArea ? "/developers" : "/"}
             className="flex min-w-0 items-center gap-2.5"
@@ -277,7 +322,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           </Link>
 
-          <ThemeCustomizer theme={theme} onChange={updateTheme} align="left" />
+          <div className="flex shrink-0 items-center gap-1">
+            <AppLauncher align="left" />
+            <ThemeCustomizer theme={theme} onChange={updateTheme} align="left" />
+          </div>
         </div>
 
         <div className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
@@ -296,7 +344,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           {isDevelopersArea ? (
-            /* ISOLATED DEVELOPERS SIDEBAR (No Profile, Users, Badges, Roles tabs!) */
             <div className="space-y-4">
               <Link
                 href="/account"
@@ -323,7 +370,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
             </div>
           ) : (
-            /* STANDARD SSE ACCOUNTS SIDEBAR */
             <>
               <div>
                 <div className="px-3 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
@@ -368,21 +414,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </div>
               )}
 
-              {canAccessDevelopers && (!q || "developers".includes(q) || "oauth".includes(q) || "email".includes(q)) && (
-                <div>
-                  <div className="flex items-center justify-between px-3 pb-1.5">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                      Platform
-                    </span>
-                    <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300">
-                      DEV
-                    </span>
+              {canAccessDevelopers &&
+                (!q ||
+                  "developers".includes(q) ||
+                  "oauth".includes(q) ||
+                  "email".includes(q)) && (
+                  <div>
+                    <div className="flex items-center justify-between px-3 pb-1.5">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                        Platform
+                      </span>
+                      <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300">
+                        DEV
+                      </span>
+                    </div>
+                    <nav className="space-y-1">
+                      {renderNavLink("/developers", "Developers", Code2, false, 0)}
+                    </nav>
                   </div>
-                  <nav className="space-y-1">
-                    {renderNavLink("/developers", "Developers", Code2, false, 0)}
-                  </nav>
-                </div>
-              )}
+                )}
             </>
           )}
         </div>
@@ -403,47 +453,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {authLoading ? (
             <div className="h-11 animate-pulse rounded-xl bg-slate-800/70" />
           ) : user ? (
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/80 p-2">
-              <Link
-                href={isDevelopersArea ? "/developers" : "/account"}
-                className="flex min-w-0 items-center gap-2.5"
-              >
-                {user.image ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={user.image}
-                    alt={user.name}
-                    className="h-8 w-8 rounded-full object-cover"
-                  />
-                ) : (
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-xs font-bold text-white">
-                    {user.name.slice(0, 2).toUpperCase()}
-                  </div>
-                )}
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1 text-xs font-semibold text-white">
-                    <span className="truncate">{user.name}</span>
-                    <VerifiedBadge
-                      verification={user.verification}
-                      accountName={user.name}
-                      size="sm"
-                      interactive={false}
-                    />
-                  </div>
-                  <div className="truncate text-[10px] text-slate-400">
-                    {user.email}
-                  </div>
-                </div>
-              </Link>
-              <button
-                type="button"
-                onClick={handleSignOut}
-                title="Logout"
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-rose-300"
-              >
-                <LogOut className="h-4 w-4" />
-              </button>
-            </div>
+            <AccountSwitcher />
           ) : (
             <Link
               href="/sign-in"
@@ -491,7 +501,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </Link>
 
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+        <div className="flex shrink-0 items-center gap-1.5">
+          <AppLauncher align="right" />
           <ThemeCustomizer theme={theme} onChange={updateTheme} align="right" />
 
           <button
@@ -516,12 +527,91 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Main Content Wrapper */}
       <div className="sse-main-shell flex min-w-0 flex-1 flex-col lg:pl-64">
+        {/* Safe Admin Impersonation Banner */}
+        {user?.impersonation?.active && (
+          <div className="border-b border-amber-500/40 bg-amber-500/15 px-4 py-2.5 text-xs text-amber-200">
+            <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Eye className="h-4 w-4 shrink-0 text-amber-400" />
+                <span>
+                  Admin Support View: Impersonating{" "}
+                  <strong className="text-white">{user.name}</strong> ({user.email})
+                  as {user.impersonation.adminName}.
+                </span>
+              </div>
+              <button
+                type="button"
+                disabled={bannerBusy}
+                onClick={() => void stopImpersonation()}
+                className="rounded-lg bg-amber-500 px-3 py-1 text-[11px] font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
+              >
+                {bannerBusy ? "Exiting..." : "Stop Impersonating"}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Scheduled Deletion Warning Banner */}
+        {user?.scheduledDeletion && !isSuspendedUser && (
+          <div className="border-b border-rose-500/40 bg-rose-500/15 px-4 py-2.5 text-xs text-rose-200">
+            <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
+                <span>
+                  This account is scheduled for permanent deletion on{" "}
+                  <strong className="text-white">
+                    {new Date(user.scheduledDeletion.deleteAfter).toLocaleDateString()}
+                  </strong>
+                  .
+                </span>
+              </div>
+              <button
+                type="button"
+                disabled={bannerBusy}
+                onClick={() => void cancelScheduledDeletion()}
+                className="rounded-lg bg-rose-600 px-3 py-1 text-[11px] font-bold text-white hover:bg-rose-500 disabled:opacity-50"
+              >
+                {bannerBusy ? "Restoring..." : "Cancel Deletion"}
+              </button>
+            </div>
+          </div>
+        )}
+
         <main
           className={`mx-auto w-full max-w-5xl flex-1 pt-5 sm:px-6 lg:px-8 lg:pt-8 ${
             isFocusedAuthFlow ? "sse-main-content-compact" : "sse-main-content"
           }`}
         >
-          {children}
+          {isSuspendedUser ? (
+            <div className="mx-auto mt-12 max-w-md rounded-3xl border border-rose-500/40 bg-slate-900/80 p-8 text-center shadow-2xl">
+              <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-500/15 text-rose-400">
+                <ShieldAlert className="h-7 w-7" />
+              </div>
+              <h1 className="text-xl font-extrabold text-white">
+                Account Suspended
+              </h1>
+              <p className="mt-2 text-xs leading-relaxed text-slate-300">
+                {user?.ban?.reason ||
+                  "Your SSE account has been suspended by an administrator."}
+              </p>
+              {user?.ban?.expiresAt && (
+                <p className="mt-2 font-mono text-[11px] text-amber-300">
+                  Suspension lifts:{" "}
+                  {new Date(user.ban.expiresAt).toLocaleString()}
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="mt-6 inline-flex items-center gap-2 rounded-xl bg-rose-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-rose-500"
+              >
+                <LogOut className="h-4 w-4" />
+                Sign Out
+              </button>
+            </div>
+          ) : (
+            children
+          )}
         </main>
       </div>
 
@@ -595,7 +685,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
 
             {isDevelopersArea ? (
-              /* ISOLATED DEVELOPERS MOBILE SHEET */
               <div className="space-y-3">
                 <Link
                   href="/account"
@@ -618,60 +707,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </div>
               </div>
             ) : (
-              /* STANDARD SSE ACCOUNTS MOBILE SHEET */
               <>
-                <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/70 p-3">
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    {user?.image ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={user.image}
-                        alt={user.name}
-                        className="h-9 w-9 rounded-full object-cover"
-                      />
-                    ) : (
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-xs font-extrabold text-white">
-                        {user
-                          ? user.name.slice(0, 2).toUpperCase()
-                          : SITE_SETTINGS.shortName}
+                <div className="mb-4">
+                  {authLoading ? (
+                    <div className="h-12 animate-pulse rounded-2xl bg-slate-900/70" />
+                  ) : user ? (
+                    <AccountSwitcher
+                      compact
+                      onActionDone={() => setDockOpen(false)}
+                    />
+                  ) : (
+                    <div className="flex items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/70 p-3">
+                      <div className="text-xs text-slate-300">
+                        Sign in to {SITE_SETTINGS.siteName}
                       </div>
-                    )}
-                    <div className="min-w-0">
-                      <div className="truncate text-sm font-bold text-white">
-                        {authLoading
-                          ? "Checking session..."
-                          : user
-                            ? user.name
-                            : "Not signed in"}
-                      </div>
-                      <div className="truncate text-[11px] text-slate-400">
-                        {authLoading
-                          ? "Please wait"
-                          : user
-                            ? user.email
-                            : `Sign in to ${SITE_SETTINGS.siteName}`}
-                      </div>
-                    </div>
-                  </div>
-
-                  {!authLoading &&
-                    (user ? (
-                      <button
-                        type="button"
-                        onClick={handleSignOut}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-300"
-                      >
-                        <LogOut className="h-3.5 w-3.5" />
-                        Logout
-                      </button>
-                    ) : (
                       <Link
                         href="/sign-in"
                         className="rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white"
                       >
                         Sign In
                       </Link>
-                    ))}
+                    </div>
+                  )}
                 </div>
 
                 <div className="space-y-1">

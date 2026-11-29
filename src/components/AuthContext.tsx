@@ -10,6 +10,15 @@ import {
 } from "react";
 import { usePathname } from "next/navigation";
 import type { AccountVerification, UserBadgeItem } from "@/lib/badges";
+import type {
+  AccountBanInfo,
+  GamingIds,
+  ImpersonationInfo,
+  NotificationPreferences,
+  ProfileAppearance,
+  ProfilePrivacy,
+  ScheduledDeletionInfo,
+} from "@/lib/account-features";
 
 export interface LinkedAccountSummary {
   id: string;
@@ -28,6 +37,10 @@ export interface AuthUser {
   isPublicProfile: boolean;
   showPublicSocials: boolean;
   showPublicBadges: boolean;
+  privacy: ProfilePrivacy;
+  appearance: ProfileAppearance;
+  gamingIds: GamingIds;
+  notifications: NotificationPreferences;
   verification: AccountVerification;
   email: string;
   emailVerified: boolean;
@@ -38,6 +51,8 @@ export interface AuthUser {
   githubUsername: string | null;
   hasPassword: boolean;
   twoFactorEnabled: boolean;
+  passkeyCount: number;
+  lastLoginMethod: string | null;
   securityScore: number;
   linkedProviders: string[];
   linkedAccounts: LinkedAccountSummary[];
@@ -58,6 +73,9 @@ export interface AuthUser {
   isOwner: boolean;
   isAdmin: boolean;
   isHead: boolean;
+  ban: AccountBanInfo;
+  scheduledDeletion: ScheduledDeletionInfo | null;
+  impersonation: ImpersonationInfo | null;
   createdAt: string | null;
 }
 
@@ -65,6 +83,8 @@ export interface ConfiguredProviders {
   discord: boolean;
   github: boolean;
   emailOtp: boolean;
+  passkey: boolean;
+  turnstileSiteKey: string | null;
 }
 
 interface AuthContextValue {
@@ -84,6 +104,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     discord: true,
     github: true,
     emailOtp: false,
+    passkey: true,
+    turnstileSiteKey: null,
   });
   const [loading, setLoading] = useState(true);
   const inflightRef = useRef<Promise<AuthUser | null> | null>(null);

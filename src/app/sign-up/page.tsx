@@ -1,12 +1,13 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Loader2, Lock, Mail, User } from "lucide-react";
 import { signIn, signUp } from "@/lib/auth-client";
 import { useAuth } from "@/components/AuthContext";
 import { SITE_SETTINGS } from "@/lib/site-settings";
+import { TurnstileWidget } from "@/components/TurnstileWidget";
 
 function SignUpInner() {
   const searchParams = useSearchParams();
@@ -19,7 +20,10 @@ function SignUpInner() {
   const [loading, setLoading] = useState<"email" | "discord" | "github" | null>(
     null
   );
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const handleCaptchaToken = useCallback((t: string | null) => setCaptchaToken(t), []);
+  const isAddingAccount = searchParams.get("addAccount") === "1";
 
   const hasOAuthFlow = Boolean(
     searchParams.get("client_id") ||
@@ -30,21 +34,31 @@ function SignUpInner() {
   const callbackURL = hasOAuthFlow ? `/oauth/consent?${queryStr}` : "/account";
 
   useEffect(() => {
-    if (!authLoading && user && !hasOAuthFlow) {
+    if (!authLoading && user && !hasOAuthFlow && !isAddingAccount) {
       router.replace("/account");
     }
-  }, [authLoading, user, hasOAuthFlow, router]);
+  }, [authLoading, user, hasOAuthFlow, isAddingAccount, router]);
 
   async function handleCreateAccount(e: React.FormEvent) {
     e.preventDefault();
     setLoading("email");
     setError(null);
     try {
-      const res = await signUp.email({
-        name: name.trim(),
-        email: email.trim().toLowerCase(),
-        password,
-      });
+      if (providers.turnstileSiteKey && !captchaToken) {
+        setError("Please complete the human verification check first.");
+        setLoading(null);
+        return;
+      }
+      const res = await signUp.email(
+        {
+          name: name.trim(),
+          email: email.trim().toLowerCase(),
+          password,
+        },
+        captchaToken
+          ? { headers: { "x-captcha-response": captchaToken } }
+          : undefined
+      );
       if (res?.error) {
         setError(res.error.message || "Could not create account.");
         setLoading(null);
@@ -98,7 +112,7 @@ function SignUpInner() {
     }
   }
 
-  if (!authLoading && user && !hasOAuthFlow) {
+  if (!authLoading && user && !hasOAuthFlow && !isAddingAccount) {
     return (
       <div className="py-20 text-center text-sm text-slate-400">
         Already signed in — opening your account...
@@ -184,6 +198,11 @@ function SignUpInner() {
               />
             </div>
           </div>
+
+          <TurnstileWidget
+            siteKey={providers.turnstileSiteKey}
+            onToken={handleCaptchaToken}
+          />
 
           <button
             type="submit"

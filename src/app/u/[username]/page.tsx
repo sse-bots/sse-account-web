@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowLeft, Lock, UserX } from "lucide-react";
+import { ArrowLeft, Lock, LogIn, UserX } from "lucide-react";
 import {
   getPublicProfileByUsername,
   normalizeLookupUsername,
 } from "@/lib/public-profile";
+import { getAuthSession } from "@/lib/session";
 import { PublicProfileView } from "@/components/PublicProfileView";
 import { SITE_SETTINGS } from "@/lib/site-settings";
 
@@ -17,12 +18,14 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { username } = await params;
   const clean = normalizeLookupUsername(username);
-  const result = await getPublicProfileByUsername(clean);
+  const result = await getPublicProfileByUsername(clean, {
+    viewerIsSignedIn: false,
+  });
 
   if (result.status !== "ok") {
     return {
       title: `@${clean || "user"} — ${SITE_SETTINGS.siteName}`,
-      description: `Public profile on ${SITE_SETTINGS.siteName}.`,
+      description: `Profile on ${SITE_SETTINGS.siteName}.`,
     };
   }
 
@@ -37,7 +40,12 @@ export async function generateMetadata({
     openGraph: {
       title: `${p.name} (@${p.username})`,
       description: desc,
-      images: p.image ? [{ url: p.image }] : undefined,
+      type: "profile",
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: `${p.name} (@${p.username})`,
+      description: desc,
     },
   };
 }
@@ -48,7 +56,34 @@ export default async function PublicUserProfilePage({
   params: Promise<{ username: string }>;
 }) {
   const { username } = await params;
-  const result = await getPublicProfileByUsername(username);
+  const viewer = await getAuthSession().catch(() => null);
+  const result = await getPublicProfileByUsername(username, {
+    viewerIsSignedIn: Boolean(viewer),
+    viewerUsername: viewer?.username ?? null,
+  });
+
+  if (result.status === "signed_in_only") {
+    return (
+      <div className="mx-auto mt-16 max-w-md rounded-3xl border border-slate-800 bg-slate-900/70 p-8 text-center shadow-2xl">
+        <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-500/15 text-indigo-400">
+          <LogIn className="h-7 w-7" />
+        </div>
+        <h1 className="text-xl font-bold text-white">Members-Only Profile</h1>
+        <p className="mt-2 text-xs leading-relaxed text-slate-400">
+          <span className="font-mono text-slate-200">@{result.username}</span>{" "}
+          restricted their profile to signed-in {SITE_SETTINGS.brandPrefix}{" "}
+          members.
+        </p>
+        <Link
+          href={`/sign-in?next=${encodeURIComponent(`/u/${result.username}`)}`}
+          className="mt-6 inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-indigo-500"
+        >
+          <LogIn className="h-4 w-4" />
+          Sign In to View
+        </Link>
+      </div>
+    );
+  }
 
   if (result.status === "private") {
     return (

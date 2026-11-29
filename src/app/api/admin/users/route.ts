@@ -2,7 +2,13 @@ import { NextResponse } from "next/server";
 import type { Document, Filter } from "mongodb";
 import { z } from "zod";
 import { getAuthSession } from "@/lib/session";
-import { getAuthCollections, serializeDoc, userDocMatch } from "@/lib/mongodb";
+import {
+  getAuthCollections,
+  logSecurityEvent,
+  serializeDoc,
+  userDocMatch,
+  userIdFilter,
+} from "@/lib/mongodb";
 import {
   canVerifyUsers,
   hasPermission,
@@ -17,6 +23,11 @@ import {
   resolveUserBadges,
   type BadgeTier,
 } from "@/lib/badges";
+import {
+  normalizeGamingIds,
+  resolveAccountBan,
+  resolveScheduledDeletion,
+} from "@/lib/account-features";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,6 +42,12 @@ const verificationSchema = z.object({
   note: z.string().trim().max(180).optional().nullable(),
 });
 
+const moderationSchema = z.object({
+  action: z.enum(["ban", "unban", "revoke_sessions"]),
+  reason: z.string().trim().max(240).optional().nullable(),
+  durationDays: z.number().int().min(0).max(3650).optional().default(0),
+});
+
 const updateUserSchema = z.object({
   userId: z.string().min(1),
   roles: z.array(z.string().min(1)).optional(),
@@ -39,6 +56,7 @@ const updateUserSchema = z.object({
     .record(z.string(), z.number().int().min(1).max(4))
     .optional(),
   verification: verificationSchema.optional(),
+  moderation: moderationSchema.optional(),
 });
 
 export async function GET(req: Request) {
@@ -50,7 +68,7 @@ export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const q = (searchParams.get("q") || "").trim();
 
-  const [{ users }, availableRoles, availableBadges] = await Promise.all([
+  const [{ users, sessions }, availableRoles, availableBadges] = await Promise.all([
     getAuthCollections(),
     listAllRoles(),
     listAllBadges(),
@@ -81,12 +99,18 @@ export async function GET(req: Request) {
       const discordId = typeof u.discordId === "string" ? u.discordId : null;
       const githubId = typeof u.githubId === "string" ? u.githubId : null;
       const email = typeof u.email === "string" ? u.email : "";
+      const uid = String(u.id || u._id);
 
-      const roleState = await resolveUserRolesAndPermissions({
-        storedRoles: u.roles,
-        discordId,
-        email,
-      });
+      const [roleState, activeSessionCount] = await Promise.all([
+        resolveUserRolesAndPermissions({
+          storedRoles: u.roles,
+          discordId,
+          email,
+        }),
+        sessions
+          .countDocuments({ userId: userIdFilter(uid, String(u._id)) })
+          .catch(() => 0),
+      ]);
 
       const badgeState = await resolveUserBadges({
         storedBadges: u.badges,
@@ -112,7 +136,7 @@ export async function GET(req: Request) {
       }
 
       return serializeDoc({
-        id: String(u.id || u._id),
+        id: uid,
         name: u.name || "User",
         username: u.username || null,
         email,
@@ -123,6 +147,10 @@ export async function GET(req: Request) {
         githubUsername: u.githubUsername || null,
         twoFactorEnabled: Boolean(u.twoFactorEnabled),
         verification: resolveAccountVerification(u.verification),
+        ban: resolveAccountBan(u),
+        scheduledDeletion: resolveScheduledDeletion(u.scheduledDeletion),
+        gamingIds: normalizeGamingIds(u.gamingIds),
+        activeSessionCount,
         role: roleState.primaryRole,
         roles: roleState.roles,
         roleDetails: roleState.roleDetails,
@@ -140,6 +168,7 @@ export async function GET(req: Request) {
     availableRoles,
     availableBadges,
     canVerify: canVerifyUsers(ctx),
+    canImpersonate: Boolean(ctx.isAdmin || ctx.isHead || ctx.isOwner),
   });
 }
 
@@ -158,7 +187,7 @@ export async function PATCH(req: Request) {
     );
   }
 
-  const [{ users }, allRoles, allBadges] = await Promise.all([
+  const [{ users, sessions }, allRoles, allBadges] = await Promise.all([
     getAuthCollections(),
     listAllRoles(),
     listAllBadges(),
@@ -169,6 +198,89 @@ export async function PATCH(req: Request) {
   );
   if (!targetUser) {
     return NextResponse.json({ error: "User not found." }, { status: 404 });
+  }
+
+  const targetUid = String(targetUser.id || targetUser._id);
+  const targetFilter = { userId: userIdFilter(targetUid, String(targetUser._id)) };
+
+  // Handle Moderation Actions
+  if (parsed.data.moderation) {
+    const mod = parsed.data.moderation;
+    if (mod.action === "revoke_sessions") {
+      const res = await sessions.deleteMany(targetFilter);
+      await logSecurityEvent({
+        userId: targetUid,
+        action: "admin_sessions_revoked",
+        title: "Sessions Revoked by Admin",
+        detail: `${ctx.name} signed out ${res.deletedCount} active session(s).`,
+        status: "warning",
+      });
+      return NextResponse.json({ ok: true, revokedCount: res.deletedCount });
+    }
+
+    if (mod.action === "ban") {
+      if (targetUid === ctx.userId) {
+        return NextResponse.json(
+          { error: "You cannot ban your own account." },
+          { status: 400 }
+        );
+      }
+      const now = new Date();
+      const expiresAt =
+        mod.durationDays && mod.durationDays > 0
+          ? new Date(now.getTime() + mod.durationDays * 24 * 60 * 60 * 1000)
+          : null;
+      await users.updateOne(
+        { _id: targetUser._id },
+        {
+          $set: {
+            ban: {
+              banned: true,
+              reason: (mod.reason || "").trim() || "Suspended by SSE Administrator.",
+              expiresAt,
+              bannedAt: now,
+              bannedBy: ctx.userId,
+            },
+            updatedAt: now,
+          },
+        }
+      );
+      await sessions.deleteMany(targetFilter);
+      await logSecurityEvent({
+        userId: targetUid,
+        action: "admin_banned",
+        title: "Account Suspended by Admin",
+        detail: (mod.reason || "").trim() || "Suspended by SSE Administrator.",
+        status: "warning",
+      });
+      return NextResponse.json({ ok: true });
+    }
+
+    if (mod.action === "unban") {
+      await users.updateOne(
+        { _id: targetUser._id },
+        {
+          $set: {
+            ban: {
+              banned: false,
+              reason: null,
+              expiresAt: null,
+              bannedAt: null,
+              bannedBy: null,
+            },
+            updatedAt: new Date(),
+          },
+        }
+      );
+      await logSecurityEvent({
+        userId: targetUid,
+        action: "admin_unbanned",
+        title: "Account Suspension Lifted",
+        detail: `Reinstated by ${ctx.name}.`,
+        status: "success",
+      });
+      return NextResponse.json({ ok: true });
+    }
   }
 
   const updates: Record<string, unknown> = { updatedAt: new Date() };

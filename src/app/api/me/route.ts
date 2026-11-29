@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { getAuthSession } from "@/lib/session";
-import { getConfiguredSocialProviders } from "@/lib/auth";
+import {
+  getConfiguredSocialProviders,
+  isTurnstileConfigured,
+} from "@/lib/auth";
 import { isEmailProviderConfigured } from "@/lib/mailer";
+import { SITE_SETTINGS } from "@/lib/site-settings";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,6 +20,10 @@ export async function GET() {
   const providers = {
     ...getConfiguredSocialProviders(),
     emailOtp: isEmailProviderConfigured(),
+    passkey: SITE_SETTINGS.features.enablePasskeys,
+    turnstileSiteKey: isTurnstileConfigured()
+      ? (process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || "").trim()
+      : null,
   };
   try {
     const user = await getAuthSession();
