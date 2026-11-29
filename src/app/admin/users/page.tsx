@@ -5,6 +5,9 @@ import Link from "next/link";
 import {
   Award,
   BadgeCheck,
+  Ban,
+  Eye,
+  LogOut,
   Check,
   Search,
   Shield,
@@ -70,6 +73,9 @@ interface AdminUserRow {
   storedBadges: string[];
   badgeTiers: Record<string, BadgeTier>;
   isEnvAdmin: boolean;
+  ban?: { banned: boolean; reason: string | null; expiresAt: string | null };
+  scheduledDeletion?: { deleteAfter: string } | null;
+  activeSessionCount?: number;
   createdAt: string | null;
 }
 
@@ -78,15 +84,19 @@ export default function AdminUsersPage() {
   const [availableRoles, setAvailableRoles] = useState<RoleOption[]>([]);
   const [availableBadges, setAvailableBadges] = useState<BadgeOption[]>([]);
   const [canVerify, setCanVerify] = useState(false);
+  const [canImpersonate, setCanImpersonate] = useState(false);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const [editingUser, setEditingUser] = useState<AdminUserRow | null>(null);
-  const [modalTab, setModalTab] = useState<"roles" | "badges" | "verification">(
+  const [modalTab, setModalTab] = useState<"roles" | "badges" | "verification" | "moderation">(
     "roles"
   );
+  const [banReason, setBanReason] = useState("");
+  const [banDays, setBanDays] = useState(0);
+  const [modBusy, setModBusy] = useState(false);
   const [draftRoles, setDraftRoles] = useState<string[]>([]);
   const [draftBadges, setDraftBadges] = useState<string[]>([]);
   const [draftTiers, setDraftTiers] = useState<Record<string, BadgeTier>>({});
@@ -114,6 +124,7 @@ export default function AdminUsersPage() {
       setAvailableRoles(j.availableRoles || []);
       setAvailableBadges(j.availableBadges || []);
       setCanVerify(Boolean(j.canVerify));
+      setCanImpersonate(Boolean(j.canImpersonate));
     } finally {
       setLoading(false);
     }
@@ -126,7 +137,7 @@ export default function AdminUsersPage() {
 
   function openEditor(
     u: AdminUserRow,
-    tab: "roles" | "badges" | "verification"
+    tab: "roles" | "badges" | "verification" | "moderation"
   ) {
     setEditingUser(u);
     setModalTab(tab);
@@ -137,6 +148,68 @@ export default function AdminUsersPage() {
     setDraftVerifyKind(u.verification?.kind || "official");
     setDraftVerifyLabel(u.verification?.label || "");
     setDraftVerifyNote(u.verification?.note || "");
+    setBanReason(u.ban?.reason || "");
+    setBanDays(0);
+  }
+
+  async function runModeration(action: "ban" | "unban" | "revoke_sessions") {
+    if (!editingUser) return;
+    setModBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: editingUser.id,
+          moderation: {
+            action,
+            reason: banReason.trim() || null,
+            durationDays: Number(banDays) || 0,
+          },
+        }),
+      });
+      const j = await res.json();
+      if (!res.ok) {
+        setError(j.error || "Moderation action failed.");
+        return;
+      }
+      setEditingUser(null);
+      setToast(
+        action === "ban"
+          ? `Suspended ${editingUser.name} and signed out all sessions.`
+          : action === "unban"
+            ? `Lifted suspension for ${editingUser.name}.`
+            : `Revoked ${j.revokedCount ?? 0} active session(s) for ${editingUser.name}.`
+      );
+      window.setTimeout(() => setToast(null), 4000);
+      await load();
+    } finally {
+      setModBusy(false);
+    }
+  }
+
+  async function startImpersonate(u: AdminUserRow) {
+    if (!confirm(`Open a safe Admin Support Impersonation view as ${u.name}?`)) return;
+    setModBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/admin/impersonate", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: u.id }),
+      });
+      const j = await res.json();
+      if (!res.ok) {
+        setError(j.error || "Could not start impersonation.");
+        return;
+      }
+      window.location.assign("/account");
+    } finally {
+      setModBusy(false);
+    }
   }
 
   function toggleRole(slug: string) {
@@ -291,6 +364,11 @@ export default function AdminUsersPage() {
                       {u.twoFactorEnabled && (
                         <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
                       )}
+                      {u.ban?.banned && (
+                        <span className="rounded-full bg-rose-500/20 px-1.5 py-0.5 text-[9px] font-bold text-rose-300">
+                          BANNED
+                        </span>
+                      )}
                     </div>
                     <div className="break-all text-[11px] text-slate-400">
                       {u.email}
@@ -376,6 +454,14 @@ export default function AdminUsersPage() {
                         Verify
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => openEditor(u, "moderation")}
+                      className="inline-flex items-center gap-1 rounded-xl border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-rose-300"
+                    >
+                      <Ban className="h-3 w-3" />
+                      Mod
+                    </button>
                   </div>
                 </div>
               </div>
@@ -406,6 +492,11 @@ export default function AdminUsersPage() {
                         {u.twoFactorEnabled && (
                           <span title="2-Step Verification Active">
                             <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+                          </span>
+                        )}
+                        {u.ban?.banned && (
+                          <span className="rounded-full bg-rose-500/20 px-2 py-0.5 text-[9px] font-bold text-rose-300">
+                            BANNED
                           </span>
                         )}
                       </div>
@@ -495,6 +586,14 @@ export default function AdminUsersPage() {
                             Verify
                           </button>
                         )}
+                        <button
+                          type="button"
+                          onClick={() => openEditor(u, "moderation")}
+                          className="inline-flex items-center gap-1 rounded-xl border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-rose-300 hover:bg-rose-500/20"
+                        >
+                          <Ban className="h-3 w-3" />
+                          Mod
+                        </button>
                       </div>
                     </td>
                   </tr>
@@ -536,7 +635,7 @@ export default function AdminUsersPage() {
 
             <div
               className={`grid gap-1 rounded-2xl border border-slate-800 bg-slate-950 p-1 ${
-                canVerify ? "grid-cols-3" : "grid-cols-2"
+                canVerify ? "grid-cols-4" : "grid-cols-3"
               }`}
             >
               <button
@@ -574,6 +673,17 @@ export default function AdminUsersPage() {
                   Verify {draftVerified ? "✓" : ""}
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => setModalTab("moderation")}
+                className={`rounded-xl py-1.5 text-xs font-bold ${
+                  modalTab === "moderation"
+                    ? "bg-rose-600 text-white"
+                    : "text-slate-400"
+                }`}
+              >
+                Mod
+              </button>
             </div>
 
             {modalTab === "roles" && (
@@ -800,6 +910,109 @@ export default function AdminUsersPage() {
                     </div>
                   </>
                 )}
+              </div>
+            )}
+
+            {modalTab === "moderation" && (
+              <div className="space-y-4">
+                <div className="rounded-2xl border border-slate-800 bg-slate-950/70 p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="text-xs font-bold text-white">
+                        Active Sessions ({editingUser.activeSessionCount ?? 0})
+                      </div>
+                      <p className="text-[11px] text-slate-400">
+                        Immediately sign this user out across all browsers &amp; devices.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={modBusy}
+                      onClick={() => void runModeration("revoke_sessions")}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 disabled:opacity-50"
+                    >
+                      <LogOut className="h-3.5 w-3.5" />
+                      Force Sign Out
+                    </button>
+                  </div>
+                </div>
+
+                {canImpersonate && (
+                  <div className="rounded-2xl border border-indigo-500/35 bg-indigo-500/10 p-4 flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-xs font-bold text-white">
+                        Safe Support Impersonation
+                      </div>
+                      <p className="text-[11px] text-slate-300">
+                        Preview SSE Accounts exactly as {editingUser.name} sees it.
+                        Logged in audit trail with a one-click Exit bar.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={modBusy}
+                      onClick={() => void startImpersonate(editingUser)}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-indigo-500 disabled:opacity-50"
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      Impersonate
+                    </button>
+                  </div>
+                )}
+
+                <div className="rounded-2xl border border-rose-500/35 bg-rose-500/10 p-4 space-y-3">
+                  <div className="text-xs font-bold text-rose-300">
+                    {editingUser.ban?.banned
+                      ? "Account Currently Suspended"
+                      : "Suspend / Ban Account"}
+                  </div>
+                  {editingUser.ban?.banned ? (
+                    <div className="space-y-3">
+                      <p className="text-xs text-rose-200">
+                        Reason: {editingUser.ban.reason || "No reason provided"}
+                      </p>
+                      <button
+                        type="button"
+                        disabled={modBusy}
+                        onClick={() => void runModeration("unban")}
+                        className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
+                      >
+                        Lift Suspension (Unban)
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <input
+                        maxLength={240}
+                        value={banReason}
+                        onChange={(e) => setBanReason(e.target.value)}
+                        placeholder="Reason for suspension (shown to user)..."
+                        className="w-full rounded-xl border border-rose-500/35 bg-slate-950 px-3 py-2 text-xs text-white"
+                      />
+                      <div className="flex items-center gap-2">
+                        <select
+                          value={banDays}
+                          onChange={(e) => setBanDays(Number(e.target.value))}
+                          className="rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-white"
+                        >
+                          <option value={0}>Permanent Ban</option>
+                          <option value={1}>1 Day</option>
+                          <option value={7}>7 Days</option>
+                          <option value={30}>30 Days</option>
+                        </select>
+                        <button
+                          type="button"
+                          disabled={modBusy}
+                          onClick={() => void runModeration("ban")}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-500 disabled:opacity-50"
+                        >
+                          <Ban className="h-3.5 w-3.5" />
+                          Suspend User
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
               </div>
             )}
 

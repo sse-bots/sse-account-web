@@ -1,20 +1,41 @@
 import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "@better-auth/mongo-adapter";
-import { emailOTP, jwt, twoFactor } from "better-auth/plugins";
+import {
+  captcha,
+  deviceAuthorization,
+  emailOTP,
+  haveIBeenPwned,
+  jwt,
+  lastLoginMethod,
+  multiSession,
+  twoFactor,
+} from "better-auth/plugins";
 import { nextCookies } from "better-auth/next-js";
 import { oauthProvider } from "@better-auth/oauth-provider";
+import { passkey } from "@better-auth/passkey";
 import type { Document, Filter } from "mongodb";
 import {
   mongoClient,
   getDbSync,
   userDocMatch,
+  userIdFilter,
   getAuthCollections,
   logSecurityEvent,
 } from "./mongodb";
 import { SITE_SETTINGS } from "./site-settings";
 import { isEnvAdminMatch, resolveUserRolesAndPermissions } from "./roles";
 import { resolveAccountVerification, resolveUserBadges } from "./badges";
-import { sendOtpEmail } from "./mailer";
+import {
+  buildAppEmailHtml,
+  isEmailProviderConfigured,
+  sendAppEmail,
+  sendOtpEmail,
+} from "./mailer";
+import {
+  resolveAccountBan,
+  resolveProfileAppearance,
+  resolveScheduledDeletion,
+} from "./account-features";
 
 function normalizeOrigin(url?: string | null): string | null {
   const cleaned = (url || "").trim().replace(/\/+$/, "");
@@ -33,6 +54,14 @@ const appUrl =
   "http://localhost:3000";
 
 const isHttps = appUrl.startsWith("https://");
+
+const rpID = (() => {
+  try {
+    return new URL(appUrl).hostname;
+  } catch {
+    return "localhost";
+  }
+})();
 
 const extraTrustedOrigins = (process.env.TRUSTED_ORIGINS || "")
   .split(",")
@@ -55,6 +84,8 @@ const trustedOrigins = Array.from(
   )
 );
 
+const turnstileSecret = (process.env.TURNSTILE_SECRET_KEY || "").trim();
+
 export function resolveSseRole(
   discordId: string | null | undefined,
   email: string | null | undefined
@@ -75,6 +106,12 @@ export function getConfiguredSocialProviders() {
   };
 }
 
+export function isTurnstileConfigured(): boolean {
+  return Boolean(
+    turnstileSecret && (process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || "").trim()
+  );
+}
+
 async function resolveOidcClaims(user: Record<string, unknown>) {
   const userId = String(user.id || "");
   let discordId = typeof user.discordId === "string" ? user.discordId : null;
@@ -92,11 +129,12 @@ async function resolveOidcClaims(user: Record<string, unknown>) {
   let badgeTiers: unknown = user.badgeTiers;
   let pinnedBadges: unknown = user.pinnedBadges;
   let rawVerification: unknown = user.verification;
+  let freshDoc: Document | null = null;
 
   if (userId) {
     try {
       const { users } = await getAuthCollections();
-      const freshDoc = await users.findOne(
+      freshDoc = await users.findOne(
         userDocMatch(userId) as unknown as Filter<Document>
       );
       if (freshDoc) {
@@ -139,6 +177,7 @@ async function resolveOidcClaims(user: Record<string, unknown>) {
   });
 
   const verification = resolveAccountVerification(rawVerification);
+  const appearance = resolveProfileAppearance(freshDoc);
 
   return {
     username,
@@ -152,6 +191,8 @@ async function resolveOidcClaims(user: Record<string, unknown>) {
     sse_badges: badgeState.badgeSlugs,
     sse_verified: verification.isVerified,
     sse_verification: verification,
+    banner_url: appearance.bannerUrl,
+    accent_color: appearance.accentColor,
     two_factor_enabled: twoFactorEnabled,
   };
 }
@@ -329,15 +370,112 @@ export const auth = betterAuth({
     },
     session: {
       create: {
+        before: async (session) => {
+          if (!session?.userId) return;
+          try {
+            const { users } = await getAuthCollections();
+            const userDoc = await users.findOne(
+              userDocMatch(String(session.userId)) as unknown as Filter<Document>
+            );
+            const ban = resolveAccountBan(userDoc);
+            if (ban.banned) {
+              throw new Error(
+                `Account suspended: ${ban.reason || "Contact SSE support."}`
+              );
+            }
+          } catch (err) {
+            if (err instanceof Error && err.message.startsWith("Account suspended:")) {
+              throw err;
+            }
+          }
+        },
         after: async (session) => {
           if (!session?.userId) return;
+          const uid = String(session.userId);
+          const ip = String(session.ipAddress || "Unknown IP");
+          const ua = String(session.userAgent || "Unknown Browser");
+
           await logSecurityEvent({
-            userId: String(session.userId),
+            userId: uid,
             action: "sign_in",
             title: "New Sign-In Session",
-            detail: `${session.ipAddress || "Unknown IP"} · ${(session.userAgent || "Browser").slice(0, 60)}`,
+            detail: `${ip} · ${ua.slice(0, 72)}`,
             status: "info",
           });
+
+          try {
+            const { users, sessions } = await getAuthCollections();
+            const userDoc = await users.findOne(
+              userDocMatch(uid) as unknown as Filter<Document>
+            );
+            if (!userDoc) return;
+
+            // 1. Auto-cancel pending 14-day scheduled deletion if user signs back in
+            const scheduled = resolveScheduledDeletion(userDoc.scheduledDeletion);
+            if (scheduled) {
+              await users.updateOne(
+                { _id: userDoc._id },
+                { $unset: { scheduledDeletion: "" }, $set: { updatedAt: new Date() } }
+              );
+              await logSecurityEvent({
+                userId: uid,
+                action: "deletion_cancelled",
+                title: "Scheduled Deletion Cancelled",
+                detail: "Automatic reversal because you signed back in before the 14-day deadline.",
+                status: "success",
+              });
+            }
+
+            // 2. New-device login email alert (automatic when unseen device + mail configured)
+            const email = typeof userDoc.email === "string" ? userDoc.email : "";
+
+            if (
+              email &&
+              !email.endsWith(".sse-world.local") &&
+              isEmailProviderConfigured()
+            ) {
+              const allIds = [uid, String(userDoc._id)];
+              const priorMatches = await sessions.countDocuments({
+                userId: userIdFilter(...allIds),
+                userAgent: ua,
+                id: { $ne: session.id },
+              });
+              const totalSessions = await sessions.countDocuments({
+                userId: userIdFilter(...allIds),
+              });
+
+              // Only alert when the user has signed in before and this device UA was not seen
+              if (priorMatches === 0 && totalSessions > 1) {
+                const html = buildAppEmailHtml({
+                  appName: SITE_SETTINGS.siteName,
+                  template: {
+                    heading: "New Device Sign-In Detected",
+                    message: `Hi ${String(userDoc.name || "there")},
+
+A new sign-in to your ${SITE_SETTINGS.siteName} profile was detected.
+
+IP Address: ${ip}
+Device / Browser: ${ua.slice(0, 120)}
+Time: ${new Date().toUTCString()}
+
+If this was you, no action is needed. Otherwise, revoke active sessions and change your password immediately.`,
+                    actionLabel: "Review Active Sessions",
+                    actionUrl: `${appUrl}/account/security`,
+                    accentColor: "#f59e0b",
+                  },
+                });
+                await sendAppEmail({
+                  fromName: SITE_SETTINGS.siteName,
+                  to: [email],
+                  subject: `New sign-in to your ${SITE_SETTINGS.siteName} profile`,
+                  html,
+                  purpose: "security:new-device",
+                }).catch(() => {});
+              }
+            }
+          } catch {
+            // non-fatal post-login workflow
+          }
         },
       },
     },
@@ -346,6 +484,32 @@ export const auth = betterAuth({
     jwt({
       disableSettingJwtHeader: true,
     }),
+    passkey({
+      rpID,
+      rpName: SITE_SETTINGS.siteName,
+      origin: trustedOrigins,
+    }),
+    multiSession({
+      maximumSessions: 5,
+    }),
+    haveIBeenPwned({
+      customPasswordCompromisedMessage:
+        "This password appeared in a known data breach. Please choose a stronger, unique password.",
+    }),
+    lastLoginMethod({
+      storeInDatabase: true,
+    }),
+    deviceAuthorization({
+      verificationUri: "/device",
+    }),
+    ...(turnstileSecret
+      ? [
+          captcha({
+            provider: "cloudflare-turnstile" as const,
+            secretKey: turnstileSecret,
+          }),
+        ]
+      : []),
     twoFactor({
       issuer: SITE_SETTINGS.siteName,
       totpOptions: {

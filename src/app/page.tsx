@@ -6,6 +6,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { getAuthCollections } from "@/lib/mongodb";
+import { getSseEcosystemApps } from "@/lib/ecosystem-apps";
 import { SITE_SETTINGS } from "@/lib/site-settings";
 import { HomeHeroActions } from "@/components/HomeHeroActions";
 
@@ -25,7 +26,10 @@ async function getIdentityStats() {
 }
 
 export default async function HomePage() {
-  const stats = await getIdentityStats();
+  const [stats, ecosystemApps] = await Promise.all([
+    getIdentityStats(),
+    getSseEcosystemApps(),
+  ]);
 
   return (
     <div className="space-y-12">
@@ -84,11 +88,11 @@ export default async function HomePage() {
             <ShieldCheck className="h-5 w-5" />
           </div>
           <h2 className="text-base font-bold text-white">
-            Email + Password &amp; Discord
+            Passkeys, 2FA &amp; Social Links
           </h2>
           <p className="mt-2 text-sm text-slate-400">
-            Sign up with email and password or link your Discord account once—then
-            manage your display name, email, and active sessions from one place.
+            Sign in with Passkeys, Email + Password, Discord, or GitHub—then
+            manage your profile, badges, and active sessions from one place.
           </p>
         </div>
 
@@ -100,8 +104,9 @@ export default async function HomePage() {
             Centralized Single Sign-On
           </h2>
           <p className="mt-2 text-sm text-slate-400">
-            Sign in with {SITE_SETTINGS.brandPrefix} across Nexus, Tournaments,
-            and future portals without creating separate accounts on every site.
+            Sign in with {SITE_SETTINGS.brandPrefix} across all official{" "}
+            {SITE_SETTINGS.brandPrefix} portals without creating separate
+            accounts on every site.
           </p>
         </div>
 
@@ -119,27 +124,51 @@ export default async function HomePage() {
         </div>
       </section>
 
-      {/* Official Ecosystem Portals */}
-      <section className="space-y-3">
-        <h2 className="text-lg font-bold text-white">
-          Powered by {SITE_SETTINGS.siteName}
-        </h2>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {SITE_SETTINGS.ecosystemApps.map((app) => (
-            <div
-              key={app.name}
-              className="flex items-start justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900/60 p-5"
-            >
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="font-bold text-white">{app.name}</span>
-                  <span className="rounded-full bg-indigo-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-indigo-300">
-                    {app.badge}
-                  </span>
+      {/* Official Ecosystem Portals (Dynamically Loaded from First-Party OAuth Clients) */}
+      {ecosystemApps.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="text-lg font-bold text-white">
+            Powered by {SITE_SETTINGS.siteName}
+          </h2>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {ecosystemApps.map((app) => (
+              <div
+                key={app.clientId}
+                className="flex items-start justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900/60 p-5"
+              >
+                <div className="flex min-w-0 items-start gap-3">
+                  {app.icon ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={app.icon}
+                      alt={app.name}
+                      className="mt-0.5 h-9 w-9 shrink-0 rounded-xl object-cover"
+                    />
+                  ) : (
+                    <div
+                      className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-extrabold"
+                      style={{
+                        backgroundColor: `${app.accent}22`,
+                        color: app.accent,
+                      }}
+                    >
+                      {app.name.slice(0, 2).toUpperCase()}
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="truncate font-bold text-white">
+                        {app.name}
+                      </span>
+                      <span className="rounded-full bg-indigo-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-indigo-300">
+                        {app.badge}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 text-xs text-slate-400">
+                      {app.description}
+                    </p>
+                  </div>
                 </div>
-                <p className="mt-1.5 text-xs text-slate-400">{app.description}</p>
-              </div>
-              {app.href && (
                 <a
                   href={app.href}
                   target="_blank"
@@ -149,11 +178,11 @@ export default async function HomePage() {
                   Open
                   <ExternalLink className="h-3.5 w-3.5" />
                 </a>
-              )}
-            </div>
-          ))}
-        </div>
-      </section>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

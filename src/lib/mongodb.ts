@@ -96,6 +96,8 @@ export async function getAuthCollections() {
     accounts: db.collection<Document>("account"),
     sessions: db.collection<Document>("session"),
     twoFactors: db.collection<Document>("twoFactor"),
+    passkeys: db.collection<Document>("passkey"),
+    deviceCodes: db.collection<Document>("deviceCode"),
     oauthClients: db.collection<Document>("oauthClient"),
     oauthConsents: db.collection<Document>("oauthConsent"),
     oauthAccessTokens: db.collection<Document>("oauthAccessToken"),

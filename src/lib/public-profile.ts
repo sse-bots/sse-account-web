@@ -7,6 +7,13 @@ import {
   resolveAccountVerification,
   resolveUserBadges,
 } from "./badges";
+import {
+  ProfileAppearance,
+  ProfilePrivacy,
+  canViewSection,
+  resolveProfileAppearance,
+  resolveProfilePrivacy,
+} from "./account-features";
 
 export interface PublicUserProfile {
   name: string;
@@ -16,6 +23,8 @@ export interface PublicUserProfile {
   emailVerified: boolean;
   twoFactorEnabled: boolean;
   showPublicBadges: boolean;
+  privacy: ProfilePrivacy;
+  appearance: ProfileAppearance;
   verification: AccountVerification;
   role: string;
   roleDetails: RoleBadge[];
@@ -31,6 +40,7 @@ export interface PublicUserProfile {
 
 export type PublicProfileLookupResult =
   | { status: "ok"; profile: PublicUserProfile }
+  | { status: "signed_in_only"; username: string }
   | { status: "private"; username: string }
   | { status: "not_found" };
 
@@ -49,7 +59,8 @@ export function normalizeLookupUsername(raw: string): string {
 }
 
 export async function getPublicProfileByUsername(
-  rawUsername: string
+  rawUsername: string,
+  opts?: { viewerIsSignedIn?: boolean; viewerUsername?: string | null }
 ): Promise<PublicProfileLookupResult> {
   const normalized = normalizeLookupUsername(rawUsername);
   if (!normalized || !/^[a-z0-9._-]{2,32}$/.test(normalized)) {
@@ -58,7 +69,6 @@ export async function getPublicProfileByUsername(
 
   const { users, accounts, twoFactors } = await getAuthCollections();
 
-  // Exact lowercase match first, then case-insensitive fallback
   let userDoc: Document | null = await users.findOne({ username: normalized });
   if (!userDoc) {
     userDoc = await users.findOne({
@@ -70,11 +80,22 @@ export async function getPublicProfileByUsername(
     return { status: "not_found" };
   }
 
-  if (userDoc.isPublicProfile === false) {
-    return {
-      status: "private",
-      username: String(userDoc.username || normalized),
-    };
+  const resolvedUsername = String(userDoc.username || normalized);
+  const viewerIsSignedIn = Boolean(opts?.viewerIsSignedIn);
+  const isOwner = Boolean(
+    opts?.viewerUsername &&
+      opts.viewerUsername.toLowerCase() === resolvedUsername.toLowerCase()
+  );
+
+  const privacy = resolveProfilePrivacy(userDoc);
+
+  if (!isOwner) {
+    if (privacy.profile === "private") {
+      return { status: "private", username: resolvedUsername };
+    }
+    if (privacy.profile === "signed_in" && !viewerIsSignedIn) {
+      return { status: "signed_in_only", username: resolvedUsername };
+    }
   }
 
   const allUserIds = [
@@ -133,33 +154,36 @@ export async function getPublicProfileByUsername(
     isAdmin: roleState.isAdmin,
   });
 
-  const showPublicSocials = userDoc.showPublicSocials !== false;
-  const showPublicBadges = userDoc.showPublicBadges !== false;
+  const showSocials = isOwner || canViewSection(privacy.socials, viewerIsSignedIn);
+  const showBadges = isOwner || canViewSection(privacy.badges, viewerIsSignedIn);
   const verification = resolveAccountVerification(userDoc.verification);
+  const appearance = resolveProfileAppearance(userDoc);
 
   return {
     status: "ok",
     profile: {
-      name: String(userDoc.name || userDoc.username || "SSE Member"),
-      username: String(userDoc.username || normalized),
+      name: String(userDoc.name || resolvedUsername || "SSE Member"),
+      username: resolvedUsername,
       bio: typeof userDoc.bio === "string" && userDoc.bio.trim() ? userDoc.bio : null,
       image: typeof userDoc.image === "string" && userDoc.image.trim() ? userDoc.image : null,
       emailVerified,
       twoFactorEnabled,
-      showPublicBadges,
+      showPublicBadges: showBadges,
+      privacy,
+      appearance,
       verification,
       role: roleState.primaryRole,
       roleDetails: roleState.roleDetails,
-      badges: badgeState.earnedBadges,
-      allBadges: badgeState.allBadges,
+      badges: showBadges ? badgeState.earnedBadges : [],
+      allBadges: showBadges ? badgeState.allBadges : [],
       totalBadgesCatalog: badgeState.allBadges.length,
       socials: {
         discord:
-          showPublicSocials && discordId
+          showSocials && discordId
             ? { username: discordUsername, id: discordId }
             : null,
         github:
-          showPublicSocials && githubId
+          showSocials && githubId
             ? {
                 username: githubUsername,
                 url: githubUsername

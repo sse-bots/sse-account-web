@@ -1,8 +1,15 @@
 "use client";
 
 import { createAuthClient } from "better-auth/react";
-import { twoFactorClient, emailOTPClient } from "better-auth/client/plugins";
+import {
+  deviceAuthorizationClient,
+  emailOTPClient,
+  lastLoginMethodClient,
+  multiSessionClient,
+  twoFactorClient,
+} from "better-auth/client/plugins";
 import { oauthProviderClient } from "@better-auth/oauth-provider/client";
+import { passkeyClient } from "@better-auth/passkey/client";
 
 export const authClient = createAuthClient({
   baseURL:
@@ -15,7 +22,15 @@ export const authClient = createAuthClient({
   fetchOptions: {
     credentials: "include",
   },
-  plugins: [oauthProviderClient(), twoFactorClient(), emailOTPClient()],
+  plugins: [
+    oauthProviderClient(),
+    twoFactorClient(),
+    emailOTPClient(),
+    passkeyClient(),
+    multiSessionClient(),
+    lastLoginMethodClient(),
+    deviceAuthorizationClient(),
+  ],
 });
 
 export const { signIn, signUp, signOut, useSession } = authClient;

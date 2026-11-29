@@ -7,15 +7,12 @@ export const SITE_SETTINGS = {
   organizationName: "SSE World",
   tagline: "Central Identity & 2-Step Vault",
   description:
-    "Create one unified SSE profile with Two-Step Verification (TOTP & Email OTP), GitHub/Discord-style badges, linked social accounts, and single sign-on across every SSE website.",
+    "Create one unified SSE profile with Passkeys, Two-Step Verification (TOTP & Email OTP), GitHub/Discord-style badges, shareable identity cards, and single sign-on across every SSE website.",
   supportEmail: "support@sse-world.local",
-  legalLastUpdated: "November 23, 2026",
+  legalLastUpdated: "November 29, 2026",
 
   links: {
     supportServerInvite: process.env.NEXT_PUBLIC_SUPPORT_SERVER_INVITE || "",
-    nexusAppUrl:
-      process.env.NEXT_PUBLIC_NEXUS_URL || "https://sse-nexus.vercel.app",
-    tournamentAppUrl: process.env.NEXT_PUBLIC_TOURNAMENT_URL || "",
     githubOrgUrl: "https://github.com/sse-bots",
   },
 
@@ -26,6 +23,10 @@ export const SITE_SETTINGS = {
     enableGitHubOAuth: true,
     enableTwoFactor: true,
     enableEmailOtpSignIn: true,
+    enablePasskeys: true,
+    enableMultiSession: true,
+    enableDeviceAuth: true,
+    enableScheduledDeletion: true,
     enableBadges: true,
     requireEmailVerification: false,
     networkTimeoutMs: 18_000,
@@ -62,23 +63,6 @@ export const SITE_SETTINGS = {
       "sse:roles": "Read your assigned SSE roles and permissions",
     } as Record<string, string>,
   },
-
-  ecosystemApps: [
-    {
-      name: "SSE Nexus",
-      description:
-        "Manage Discord server bot activations, Single/Bundle/Global keys, and live status.",
-      href: process.env.NEXT_PUBLIC_NEXUS_URL || "https://sse-nexus.vercel.app",
-      badge: "Bot Hub",
-    },
-    {
-      name: "SSE Tournament Web",
-      description:
-        "Host Mech Arena, Free Fire, and Minecraft tournaments with brackets and live leaderboards.",
-      href: process.env.NEXT_PUBLIC_TOURNAMENT_URL || "",
-      badge: "Tournaments",
-    },
-  ],
 };
 
 export type SiteSettings = typeof SITE_SETTINGS;

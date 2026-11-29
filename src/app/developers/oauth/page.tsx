@@ -32,6 +32,8 @@ interface OAuthClientRow {
   name?: string;
   uri?: string | null;
   icon?: string | null;
+  description?: string | null;
+  showInLauncher?: boolean;
   redirectUris?: string[];
   scopes?: string[];
   skipConsent?: boolean;
@@ -61,7 +63,9 @@ export default function AdminOAuthClientsPage() {
     "sse:activations",
     "sse:roles",
   ]);
+  const [description, setDescription] = useState("");
   const [skipConsent, setSkipConsent] = useState(true);
+  const [showInLauncher, setShowInLauncher] = useState(true);
 
   // Edit state
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -70,7 +74,9 @@ export default function AdminOAuthClientsPage() {
   const [editIcon, setEditIcon] = useState("");
   const [editRedirects, setEditRedirects] = useState("");
   const [editScopes, setEditScopes] = useState<string[]>([]);
+  const [editDescription, setEditDescription] = useState("");
   const [editSkipConsent, setEditSkipConsent] = useState(false);
+  const [editShowInLauncher, setEditShowInLauncher] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
 
   // Secret banner & status
@@ -125,9 +131,11 @@ export default function AdminOAuthClientsPage() {
         name,
         uri,
         icon,
+        description,
         redirect_uris: uris,
         scopes,
         skip_consent: skipConsent,
+        show_in_launcher: showInLauncher,
       }),
     });
     const j = await res.json();
@@ -143,6 +151,8 @@ export default function AdminOAuthClientsPage() {
     setName("");
     setUri("");
     setIcon("");
+    setDescription("");
+    setShowInLauncher(true);
     setShowCreate(false);
     await load();
   }
@@ -152,6 +162,7 @@ export default function AdminOAuthClientsPage() {
     setEditName(c.name || "");
     setEditUri(c.uri || "");
     setEditIcon(c.icon || "");
+    setEditDescription(c.description || "");
     setEditRedirects((c.redirectUris || []).join("\n"));
     setEditScopes(
       c.scopes && c.scopes.length > 0
@@ -159,6 +170,11 @@ export default function AdminOAuthClientsPage() {
         : ["openid", "profile", "email"]
     );
     setEditSkipConsent(Boolean(c.skipConsent));
+    setEditShowInLauncher(
+      c.showInLauncher !== undefined
+        ? Boolean(c.showInLauncher)
+        : Boolean(c.skipConsent)
+    );
     setError(null);
   }
 
@@ -181,9 +197,11 @@ export default function AdminOAuthClientsPage() {
           name: editName,
           uri: editUri,
           icon: editIcon,
+          description: editDescription,
           redirect_uris: uris,
           scopes: editScopes,
           skip_consent: editSkipConsent,
+          show_in_launcher: editShowInLauncher,
         }),
       });
       const j = await res.json();
@@ -439,15 +457,54 @@ export default function AdminOAuthClientsPage() {
             </div>
           </div>
 
-          <label className="flex items-center gap-2 text-xs text-slate-300">
-            <input
-              type="checkbox"
-              checked={skipConsent}
-              onChange={(e) => setSkipConsent(e.target.checked)}
-              className="h-4 w-4 accent-indigo-500"
-            />
-            Trusted First-Party {SITE_SETTINGS.brandPrefix} Website (skip user consent screen)
-          </label>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-300">
+                App Icon URL (optional)
+              </label>
+              <input
+                value={icon}
+                onChange={(e) => setIcon(e.target.value)}
+                placeholder="https://.../icon.png"
+                className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-white"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-300">
+                Short Description (optional)
+              </label>
+              <input
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Shown on SSE Accounts Homepage"
+                className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-white"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <label className="flex items-center gap-2 text-xs text-slate-300">
+              <input
+                type="checkbox"
+                checked={skipConsent}
+                onChange={(e) => {
+                  setSkipConsent(e.target.checked);
+                  if (e.target.checked) setShowInLauncher(true);
+                }}
+                className="h-4 w-4 accent-indigo-500"
+              />
+              Trusted First-Party {SITE_SETTINGS.brandPrefix} Website (skip user consent screen)
+            </label>
+            <label className="flex items-center gap-2 text-xs text-slate-300">
+              <input
+                type="checkbox"
+                checked={showInLauncher}
+                onChange={(e) => setShowInLauncher(e.target.checked)}
+                className="h-4 w-4 accent-emerald-500"
+              />
+              Show in {SITE_SETTINGS.brandPrefix} App Launcher &amp; Homepage
+            </label>
+          </div>
 
           <button
             type="submit"
@@ -560,16 +617,51 @@ export default function AdminOAuthClientsPage() {
                       </div>
                     </div>
 
-                    <label className="flex items-center gap-2 text-xs text-slate-300">
-                      <input
-                        type="checkbox"
-                        checked={editSkipConsent}
-                        onChange={(e) => setEditSkipConsent(e.target.checked)}
-                        className="h-4 w-4 accent-indigo-500"
-                      />
-                      Trusted First-Party {SITE_SETTINGS.brandPrefix} Website (skip consent screen)
-                    </label>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1 block text-xs font-medium text-slate-300">
+                          App Icon URL (optional)
+                        </label>
+                        <input
+                          value={editIcon}
+                          onChange={(e) => setEditIcon(e.target.value)}
+                          placeholder="https://.../icon.png"
+                          className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-medium text-slate-300">
+                          Short Description (optional)
+                        </label>
+                        <input
+                          value={editDescription}
+                          onChange={(e) => setEditDescription(e.target.value)}
+                          placeholder="Shown on SSE Accounts Homepage"
+                          className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-white"
+                        />
+                      </div>
+                    </div>
 
+                    <div className="space-y-2">
+                      <label className="flex items-center gap-2 text-xs text-slate-300">
+                        <input
+                          type="checkbox"
+                          checked={editSkipConsent}
+                          onChange={(e) => setEditSkipConsent(e.target.checked)}
+                          className="h-4 w-4 accent-indigo-500"
+                        />
+                        Trusted First-Party Website (skip consent screen)
+                      </label>
+                      <label className="flex items-center gap-2 text-xs text-slate-300">
+                        <input
+                          type="checkbox"
+                          checked={editShowInLauncher}
+                          onChange={(e) => setEditShowInLauncher(e.target.checked)}
+                          className="h-4 w-4 accent-emerald-500"
+                        />
+                        Show in {SITE_SETTINGS.brandPrefix} App Launcher &amp; Homepage
+                      </label>
+                    </div>
                     <div className="flex items-center gap-2">
                       <button
                         type="submit"
@@ -600,6 +692,13 @@ export default function AdminOAuthClientsPage() {
                           {c.skipConsent && (
                             <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-300">
                               Trusted 1st-Party
+                            </span>
+                          )}
+                          {(c.showInLauncher !== undefined
+                            ? c.showInLauncher
+                            : c.skipConsent) && (
+                            <span className="rounded-full bg-indigo-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-indigo-300">
+                              In App Launcher
                             </span>
                           )}
                           <span className="inline-flex items-center gap-1 rounded-full bg-slate-800 px-2.5 py-0.5 text-[10px] font-medium text-slate-300">

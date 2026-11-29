@@ -19,6 +19,7 @@ import { BadgeShowcase } from "@/components/BadgeShowcase";
 import { CopyButton } from "@/components/CopyButton";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import type { PublicUserProfile } from "@/lib/public-profile";
+import { BANNER_PRESETS } from "@/lib/account-features";
 
 export function PublicProfileView({
   profile,
@@ -53,10 +54,39 @@ export function PublicProfileView({
       })
     : null;
 
+  const preset =
+    BANNER_PRESETS.find((p) => p.id === profile.appearance?.bannerPreset) ||
+    BANNER_PRESETS[0];
+
+  const bannerStyle: React.CSSProperties = profile.appearance?.bannerUrl
+    ? {
+        backgroundImage: `url(${profile.appearance.bannerUrl})`,
+        backgroundSize: "cover",
+        backgroundPosition: "center",
+      }
+    : preset.css
+      ? { backgroundImage: preset.css }
+      : {};
+
+  const accentBorderStyle: React.CSSProperties | undefined = profile.appearance
+    ?.accentColor
+    ? { borderColor: `${profile.appearance.accentColor}66` }
+    : undefined;
+
+
   return (
     <div className="mx-auto max-w-4xl space-y-6">
-      <section className="overflow-hidden rounded-3xl border border-slate-800 bg-slate-900/70 shadow-2xl">
-        <div className="sse-profile-banner relative z-0 h-28 border-b border-slate-800/80 sm:h-36">
+      <section
+        className="overflow-hidden rounded-3xl border border-slate-800 bg-slate-900/70 shadow-2xl"
+        style={accentBorderStyle}
+      >
+        <div
+          className="sse-profile-banner relative z-0 aspect-[17/6] max-h-56 w-full border-b border-slate-800/80"
+          style={bannerStyle}
+        >
+          {profile.appearance?.bannerUrl && (
+            <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/15 to-transparent" />
+          )}
           <div className="absolute right-3.5 top-3.5 z-10 flex items-center gap-2 sm:right-5 sm:top-4">
             <CopyButton value={profileUrl} label="Share Profile" />
             {isOwnProfile && (
@@ -79,9 +109,21 @@ export function PublicProfileView({
                 src={profile.image}
                 alt={profile.name}
                 className="h-24 w-24 shrink-0 rounded-3xl border-4 border-[#0c0f17] bg-slate-900 object-cover shadow-xl sm:h-28 sm:w-28"
+                style={
+                  profile.appearance?.accentColor
+                    ? { boxShadow: `0 0 0 2px ${profile.appearance.accentColor}` }
+                    : undefined
+                }
               />
             ) : (
-              <div className="flex h-24 w-24 shrink-0 items-center justify-center rounded-3xl border-4 border-[#0c0f17] bg-indigo-600 text-3xl font-extrabold text-white shadow-xl sm:h-28 sm:w-28">
+              <div
+                className="flex h-24 w-24 shrink-0 items-center justify-center rounded-3xl border-4 border-[#0c0f17] bg-indigo-600 text-3xl font-extrabold text-white shadow-xl sm:h-28 sm:w-28"
+                style={
+                  profile.appearance?.accentColor
+                    ? { backgroundColor: profile.appearance.accentColor }
+                    : undefined
+                }
+              >
                 <User className="h-11 w-11" />
               </div>
             )}
@@ -120,7 +162,14 @@ export function PublicProfileView({
             </h1>
 
             <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
-              <span className="font-mono font-semibold text-indigo-400">
+              <span
+                className="font-mono font-semibold text-indigo-400"
+                style={
+                  profile.appearance?.accentColor
+                    ? { color: profile.appearance.accentColor }
+                    : undefined
+                }
+              >
                 @{profile.username}
               </span>
               {joinedLabel && (
@@ -205,6 +254,7 @@ export function PublicProfileView({
         <BadgeShowcase allBadges={profile.badges} editable={false} />
       ) : (
         <div className="space-y-6">
+
           {(profile.socials.discord || profile.socials.github) && (
             <section className="space-y-3 rounded-3xl border border-slate-800 bg-slate-900/60 p-5 sm:p-6">
               <h2 className="text-sm font-bold text-white">
