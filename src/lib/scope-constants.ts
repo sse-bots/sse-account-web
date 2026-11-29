@@ -218,3 +218,105 @@ export const SYSTEM_DEFAULT_SCOPES: Array<
     sortOrder: 70,
   },
 ];
+
+export interface AvailableClaimOption {
+  key: string;
+  dataType: "string" | "string[]" | "boolean" | "number" | "object";
+  group:
+    | "Standard OIDC"
+    | "Profile & Identity"
+    | "Linked Socials"
+    | "Roles & Access"
+    | "Badges & Verification"
+    | "Tokens";
+  description: string;
+}
+
+export const AVAILABLE_OIDC_CLAIMS: AvailableClaimOption[] = [
+  // Standard OIDC
+  { key: "sub", dataType: "string", group: "Standard OIDC", description: "Unique permanent SSE user ID." },
+  { key: "iss", dataType: "string", group: "Standard OIDC", description: "Issuer URL (SSE Accounts origin)." },
+  { key: "aud", dataType: "string", group: "Standard OIDC", description: "Target OAuth client ID audience." },
+  { key: "exp", dataType: "number", group: "Standard OIDC", description: "Token expiration Unix timestamp." },
+  { key: "iat", dataType: "number", group: "Standard OIDC", description: "Token issued-at Unix timestamp." },
+
+  // Profile & Identity
+  { key: "name", dataType: "string", group: "Profile & Identity", description: "User display name." },
+  { key: "username", dataType: "string", group: "Profile & Identity", description: "Unique public @username handle." },
+  { key: "email", dataType: "string", group: "Profile & Identity", description: "Primary email address." },
+  { key: "email_verified", dataType: "boolean", group: "Profile & Identity", description: "Whether the user's email is verified." },
+  { key: "picture", dataType: "string", group: "Profile & Identity", description: "Profile avatar image URL." },
+  { key: "banner_url", dataType: "string", group: "Profile & Identity", description: "Custom 17:6 profile banner URL." },
+  { key: "accent_color", dataType: "string", group: "Profile & Identity", description: "Profile theme accent hex colour." },
+  { key: "two_factor_enabled", dataType: "boolean", group: "Profile & Identity", description: "Whether 2FA (TOTP/Email OTP) is enabled." },
+
+  // Linked Socials
+  { key: "discord_id", dataType: "string", group: "Linked Socials", description: "Linked Discord numeric snowflake ID." },
+  { key: "discord_username", dataType: "string", group: "Linked Socials", description: "Linked Discord handle." },
+  { key: "github_id", dataType: "string", group: "Linked Socials", description: "Linked GitHub numeric account ID." },
+  { key: "github_username", dataType: "string", group: "Linked Socials", description: "Linked GitHub username." },
+
+  // Roles & Access
+  { key: "sse_role", dataType: "string", group: "Roles & Access", description: "Highest primary SSE role slug (e.g. head, admin, member)." },
+  { key: "sse_roles", dataType: "string[]", group: "Roles & Access", description: "Array of all assigned SSE role slugs." },
+  { key: "sse_permissions", dataType: "string[]", group: "Roles & Access", description: "Array of resolved RBAC permission keys." },
+
+  // Badges & Verification
+  { key: "sse_badges", dataType: "string[]", group: "Badges & Verification", description: "Array of earned achievement badge slugs." },
+  { key: "sse_verified", dataType: "boolean", group: "Badges & Verification", description: "Whether account holds official Verified tick." },
+  { key: "sse_verification", dataType: "object", group: "Badges & Verification", description: "Full verification object (kind, label, verifiedAt)." },
+
+  // Tokens
+  { key: "refresh_token", dataType: "string", group: "Tokens", description: "Long-lived refresh token issued for offline_access." },
+];
+
+export type HttpMethod = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
+
+export interface AvailableEndpointOption {
+  method: HttpMethod;
+  path: string;
+  service:
+    | "SSE Accounts"
+    | "SSE RoleLogic"
+    | "SSE Vault"
+    | "SSE Tournament"
+    | "SSE Nexus";
+  description: string;
+}
+
+export const HTTP_METHODS: HttpMethod[] = ["GET", "POST", "PATCH", "PUT", "DELETE"];
+
+export const AVAILABLE_API_ENDPOINTS: AvailableEndpointOption[] = [
+  // SSE Accounts
+  { method: "GET", path: "/api/auth/oauth2/userinfo", service: "SSE Accounts", description: "Fetch OIDC profile, roles, badges & linked social claims." },
+  { method: "POST", path: "/api/auth/oauth2/token", service: "SSE Accounts", description: "Exchange authorization code or refresh_token for access token." },
+  { method: "GET", path: "/api/sso/discord/guilds", service: "SSE Accounts", description: "Fetch user's linked Discord servers via central SSO bridge." },
+  { method: "GET", path: "/api/apps", service: "SSE Accounts", description: "List official first-party SSE apps shown in App Launcher." },
+  { method: "GET", path: "/api/scopes", service: "SSE Accounts", description: "List active OAuth scopes and metadata." },
+  { method: "POST", path: "/api/email", service: "SSE Accounts", description: "Send branded app emails using Client ID & Secret." },
+
+  // SSE RoleLogic
+  { method: "GET", path: "/api/guilds", service: "SSE RoleLogic", description: "List manageable Discord servers and RoleLogic installation state." },
+  { method: "GET", path: "/api/guilds/[guildId]/overview", service: "SSE RoleLogic", description: "Load server Role Orbit, rules, autoroles, panels & audit." },
+  { method: "POST", path: "/api/guilds/[guildId]/logics", service: "SSE RoleLogic", description: "Create a new AND/OR Conditional RoleLogic rule." },
+  { method: "PATCH", path: "/api/guilds/[guildId]/logics", service: "SSE RoleLogic", description: "Edit, pause, or resume an existing RoleLogic rule." },
+  { method: "DELETE", path: "/api/guilds/[guildId]/logics", service: "SSE RoleLogic", description: "Delete a RoleLogic rule and queue reconciliation." },
+  { method: "PUT", path: "/api/guilds/[guildId]/autorole", service: "SSE RoleLogic", description: "Enable, pause, or update new-member Autorole settings." },
+  { method: "POST", path: "/api/guilds/[guildId]/panels", service: "SSE RoleLogic", description: "Create and publish a Reaction Role panel to Discord." },
+  { method: "PATCH", path: "/api/guilds/[guildId]/panels", service: "SSE RoleLogic", description: "Edit or duplicate an existing Reaction Role panel." },
+  { method: "DELETE", path: "/api/guilds/[guildId]/panels", service: "SSE RoleLogic", description: "Delete a Reaction Role panel and clean up Discord message." },
+  { method: "GET", path: "/api/guilds/[guildId]/sync", service: "SSE RoleLogic", description: "Inspect recent web-to-bot sync job statuses." },
+  { method: "POST", path: "/api/guilds/[guildId]/sync", service: "SSE RoleLogic", description: "Trigger immediate server-wide member role reconciliation." },
+
+  // SSE Vault
+  { method: "GET", path: "/api/vault", service: "SSE Vault", description: "Read decrypted vault items for unlocked session." },
+  { method: "POST", path: "/api/vault", service: "SSE Vault", description: "Add a new encrypted login, note, or payment card." },
+  { method: "POST", path: "/api/vault/pin", service: "SSE Vault", description: "Verify, change, or reset the 6-digit Vault PIN." },
+  { method: "GET", path: "/api/vault/export", service: "SSE Vault", description: "Export encrypted or JSON/CSV vault backup." },
+
+  // SSE Nexus & Tournament
+  { method: "GET", path: "/api/activations", service: "SSE Nexus", description: "Read bot activation keys and guild licenses." },
+  { method: "POST", path: "/api/activations", service: "SSE Nexus", description: "Submit or approve a server bot activation request." },
+  { method: "GET", path: "/api/tournaments", service: "SSE Tournament", description: "List active tournaments, brackets, and match weeks." },
+  { method: "POST", path: "/api/tournaments", service: "SSE Tournament", description: "Create or update tournaments and post Discord announcements." },
+];
