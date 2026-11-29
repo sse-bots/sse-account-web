@@ -162,7 +162,6 @@ export default function BadgesStudioListPage() {
                     icon={b.icon}
                     imageUrl={b.imageUrl}
                     color={b.color}
-                    rarity={b.rarity}
                     size="sm"
                   />
                   <div className="min-w-0 flex-1 space-y-1">
