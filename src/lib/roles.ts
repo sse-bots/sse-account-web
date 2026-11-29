@@ -70,6 +70,13 @@ export const AVAILABLE_PERMISSIONS: Array<{
     group: "Accounts",
   },
   {
+    key: "email:manage",
+    label: "Manage Email API Clients",
+    description:
+      "Create and manage first-party /api/email client IDs, secrets, and sender names for SSE apps.",
+    group: "Ecosystem",
+  },
+  {
     key: "nexus:admin",
     label: "SSE Nexus Admin",
     description: "Full admin privileges across SSE Nexus.",
@@ -416,4 +423,30 @@ export function canVerifyUsers(
   if (user.isOwner || user.isHead || user.isAdmin) return true;
   if (hasRole(user, "head") || hasRole(user, "admin")) return true;
   return hasPermission(user, "users:verify");
+}
+
+export function canAccessDevelopers(
+  user:
+    | { permissions?: string[]; isAdmin?: boolean; isOwner?: boolean }
+    | null
+    | undefined
+): boolean {
+  if (!user) return false;
+  return (
+    hasPermission(user, "oauth:manage") ||
+    hasPermission(user, "email:manage") ||
+    hasPermission(user, "developer:access")
+  );
+}
+
+export function canManageEmailClients(
+  user:
+    | { permissions?: string[]; isAdmin?: boolean; isOwner?: boolean }
+    | null
+    | undefined
+): boolean {
+  if (!user) return false;
+  return (
+    hasPermission(user, "email:manage") || hasPermission(user, "oauth:manage")
+  );
 }

@@ -4,13 +4,17 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  ArrowLeft,
   Award,
+  Code2,
   FileText,
   Globe,
   Home,
   KeyRound,
+  LayoutDashboard,
   LogIn,
   LogOut,
+  Mail,
   Menu,
   Monitor,
   Moon,
@@ -47,6 +51,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     pathname.startsWith("/oauth/consent") ||
     pathname.startsWith("/two-factor") ||
     pathname.startsWith("/forgot-password");
+  const isDevelopersArea = pathname.startsWith("/developers");
+
   const [quickFilter, setQuickFilter] = useState("");
   const [theme, setTheme] = useState<ThemeState>({
     ...DEFAULT_THEME_STATE,
@@ -104,6 +110,52 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   }
 
+  const perms = user?.permissions || [];
+  const canManageOAuth = Boolean(
+    user?.isAdmin || perms.includes("*") || perms.includes("oauth:manage")
+  );
+  const canManageEmails = Boolean(
+    user?.isAdmin ||
+      perms.includes("*") ||
+      perms.includes("email:manage") ||
+      perms.includes("oauth:manage")
+  );
+  const canManageRoles = Boolean(
+    user?.isAdmin || perms.includes("*") || perms.includes("roles:manage")
+  );
+  const canManageUsers = Boolean(
+    user?.isAdmin || perms.includes("*") || perms.includes("users:manage")
+  );
+  const canAccessDevelopers = Boolean(
+    canManageOAuth || canManageEmails || perms.includes("developer:access")
+  );
+
+  // Isolated Developers Portal navigation (ONLY shown when inside /developers/*)
+  const developerPortalLinks = [
+    { href: "/developers", label: "Overview", icon: LayoutDashboard, exact: true },
+    ...(canManageOAuth
+      ? [
+          {
+            href: "/developers/oauth",
+            label: "OAuth / SSO Apps",
+            icon: Globe,
+            exact: false,
+          },
+        ]
+      : []),
+    ...(canManageEmails
+      ? [
+          {
+            href: "/developers/emails",
+            label: "Email API",
+            icon: Mail,
+            exact: false,
+          },
+        ]
+      : []),
+  ];
+
+  // Standard SSE Accounts navigation (HIDDEN while inside /developers/*)
   const primaryLinks = [
     { href: "/", label: "Home", icon: Home },
     ...(user
@@ -135,17 +187,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           ]),
   ];
 
-  const perms = user?.permissions || [];
-  const canManageOAuth = Boolean(
-    user?.isAdmin || perms.includes("*") || perms.includes("oauth:manage")
-  );
-  const canManageRoles = Boolean(
-    user?.isAdmin || perms.includes("*") || perms.includes("roles:manage")
-  );
-  const canManageUsers = Boolean(
-    user?.isAdmin || perms.includes("*") || perms.includes("users:manage")
-  );
-
   const adminLinks = [
     ...(canManageRoles
       ? [
@@ -156,9 +197,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     ...(canManageUsers
       ? [{ href: "/admin/users", label: "Registered Users", icon: Users }]
       : []),
-    ...(canManageOAuth
-      ? [{ href: "/admin/oauth-clients", label: "OAuth / SSO Apps", icon: Globe }]
-      : []),
   ];
 
   const legalLinks = [
@@ -167,6 +205,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   ];
 
   const q = quickFilter.trim().toLowerCase();
+  const filteredDevLinks = q
+    ? developerPortalLinks.filter((l) => l.label.toLowerCase().includes(q))
+    : developerPortalLinks;
   const filteredPrimary = q
     ? primaryLinks.filter((l) => l.label.toLowerCase().includes(q))
     : primaryLinks;
@@ -211,16 +252,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Desktop Fixed Left Sidebar */}
       <aside className="hidden border-slate-800/80 bg-[#0a0d14] lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:flex lg:w-64 lg:flex-col lg:border-r lg:border-slate-800/80 lg:bg-[#0a0d14]">
         <div className="flex h-16 items-center justify-between border-b border-slate-800/80 px-4">
-          <Link href="/" className="flex min-w-0 items-center gap-2.5">
+          <Link
+            href={isDevelopersArea ? "/developers" : "/"}
+            className="flex min-w-0 items-center gap-2.5"
+          >
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-xs font-extrabold text-white shadow-lg shadow-indigo-500/25">
-              {SITE_SETTINGS.shortName}
+              {isDevelopersArea ? (
+                <Code2 className="h-4 w-4" />
+              ) : (
+                SITE_SETTINGS.shortName
+              )}
             </div>
             <div className="min-w-0 leading-tight">
               <div className="truncate text-sm font-bold text-white">
-                {SITE_SETTINGS.siteName}
+                {isDevelopersArea
+                  ? `${SITE_SETTINGS.brandPrefix} Developers`
+                  : SITE_SETTINGS.siteName}
               </div>
               <div className="truncate text-[11px] text-slate-400">
-                {SITE_SETTINGS.tagline}
+                {isDevelopersArea
+                  ? "OAuth SSO & Email API"
+                  : SITE_SETTINGS.tagline}
               </div>
             </div>
           </Link>
@@ -234,70 +286,126 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <input
               value={quickFilter}
               onChange={(e) => setQuickFilter(e.target.value)}
-              placeholder="Quick jump (Ctrl+K)..."
+              placeholder={
+                isDevelopersArea
+                  ? "Filter developer tools..."
+                  : "Quick jump (Ctrl+K)..."
+              }
               className="w-full rounded-xl border border-slate-800 bg-slate-950/90 py-2 pl-8 pr-3 text-xs text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
             />
           </div>
 
-          <div>
-            <div className="px-3 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-              Account
+          {isDevelopersArea ? (
+            /* ISOLATED DEVELOPERS SIDEBAR (No Profile, Users, Badges, Roles tabs!) */
+            <div className="space-y-4">
+              <Link
+                href="/account"
+                className="flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/70 px-3 py-2 text-xs font-semibold text-slate-300 transition hover:border-indigo-500/60 hover:text-white"
+              >
+                <ArrowLeft className="h-3.5 w-3.5 text-indigo-400" />
+                Back to {SITE_SETTINGS.siteName}
+              </Link>
+
+              <div>
+                <div className="flex items-center justify-between px-3 pb-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Developers
+                  </span>
+                  <span className="rounded bg-indigo-500/20 px-1.5 py-0.5 text-[9px] font-bold text-indigo-300">
+                    API
+                  </span>
+                </div>
+                <nav className="space-y-1">
+                  {filteredDevLinks.map((l, i) =>
+                    renderNavLink(l.href, l.label, l.icon, l.exact, i)
+                  )}
+                </nav>
+              </div>
             </div>
-            <nav className="space-y-1">
-              {filteredPrimary.map((l, i) =>
-                renderNavLink(
-                  l.href,
-                  l.label,
-                  l.icon,
-                  l.href === "/" || l.href === "/account",
-                  i
-                )
-              )}
-              {authLoading && (
-                <div className="space-y-1.5 px-1 pt-1">
-                  <div className="h-8 animate-pulse rounded-xl bg-slate-800/70" />
-                  <div className="h-8 animate-pulse rounded-xl bg-slate-800/50" />
+          ) : (
+            /* STANDARD SSE ACCOUNTS SIDEBAR */
+            <>
+              <div>
+                <div className="px-3 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Account
+                </div>
+                <nav className="space-y-1">
+                  {filteredPrimary.map((l, i) =>
+                    renderNavLink(
+                      l.href,
+                      l.label,
+                      l.icon,
+                      l.href === "/" || l.href === "/account",
+                      i
+                    )
+                  )}
+                  {authLoading && (
+                    <div className="space-y-1.5 px-1 pt-1">
+                      <div className="h-8 animate-pulse rounded-xl bg-slate-800/70" />
+                      <div className="h-8 animate-pulse rounded-xl bg-slate-800/50" />
+                    </div>
+                  )}
+                </nav>
+              </div>
+
+              {filteredAdmin.length > 0 && (
+                <div>
+                  <div className="flex items-center justify-between px-3 pb-1.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      Identity Admin
+                    </span>
+                    <span className="rounded bg-indigo-500/20 px-1.5 py-0.5 text-[9px] font-bold text-indigo-300">
+                      {user?.isAdmin
+                        ? "ADMIN"
+                        : (user?.role || "STAFF").toUpperCase()}
+                    </span>
+                  </div>
+                  <nav className="space-y-1">
+                    {filteredAdmin.map((l, i) =>
+                      renderNavLink(l.href, l.label, l.icon, false, i)
+                    )}
+                  </nav>
                 </div>
               )}
-            </nav>
-          </div>
 
-          {filteredAdmin.length > 0 && (
-            <div>
-              <div className="flex items-center justify-between px-3 pb-1.5">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                  Identity Admin
-                </span>
-                <span className="rounded bg-indigo-500/20 px-1.5 py-0.5 text-[9px] font-bold text-indigo-300">
-                  {user?.isAdmin ? "ADMIN" : (user?.role || "STAFF").toUpperCase()}
-                </span>
-              </div>
-              <nav className="space-y-1">
-                {filteredAdmin.map((l, i) =>
-                  renderNavLink(l.href, l.label, l.icon, false, i)
-                )}
-              </nav>
-            </div>
+              {canAccessDevelopers && (!q || "developers".includes(q) || "oauth".includes(q) || "email".includes(q)) && (
+                <div>
+                  <div className="flex items-center justify-between px-3 pb-1.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      Platform
+                    </span>
+                    <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300">
+                      DEV
+                    </span>
+                  </div>
+                  <nav className="space-y-1">
+                    {renderNavLink("/developers", "Developers", Code2, false, 0)}
+                  </nav>
+                </div>
+              )}
+            </>
           )}
         </div>
 
         <div className="space-y-3 border-t border-slate-800/80 p-3">
-          <div className="flex items-center justify-center gap-3 text-[11px] text-slate-500">
-            <Link href="/privacy" className="hover:text-slate-300">
-              Privacy
-            </Link>
-            <span>·</span>
-            <Link href="/terms" className="hover:text-slate-300">
-              Terms
-            </Link>
-          </div>
+          {!isDevelopersArea && (
+            <div className="flex items-center justify-center gap-3 text-[11px] text-slate-500">
+              <Link href="/privacy" className="hover:text-slate-300">
+                Privacy
+              </Link>
+              <span>·</span>
+              <Link href="/terms" className="hover:text-slate-300">
+                Terms
+              </Link>
+            </div>
+          )}
 
           {authLoading ? (
             <div className="h-11 animate-pulse rounded-xl bg-slate-800/70" />
           ) : user ? (
             <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/80 p-2">
               <Link
-                href="/account"
+                href={isDevelopersArea ? "/developers" : "/account"}
                 className="flex min-w-0 items-center gap-2.5"
               >
                 {user.image ? (
@@ -348,15 +456,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </aside>
 
-      {/* Fixed Mobile Top Header (stays pinned inside mobile browsers & SSE Vault Android APK) */}
+      {/* Fixed Mobile Top Header */}
       <header className="sse-mobile-header flex items-center justify-between gap-2 border-b border-slate-800/80 bg-[#0a0d14]/90 backdrop-blur-md lg:hidden">
-        <Link href="/" className="flex min-w-0 items-center gap-2.5">
+        <Link
+          href={isDevelopersArea ? "/developers" : "/"}
+          className="flex min-w-0 items-center gap-2.5"
+        >
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-[11px] font-extrabold text-white shadow-md shadow-indigo-500/25">
-            {SITE_SETTINGS.shortName}
+            {isDevelopersArea ? (
+              <Code2 className="h-4 w-4" />
+            ) : (
+              SITE_SETTINGS.shortName
+            )}
           </div>
           <div className="min-w-0 leading-tight">
             <div className="truncate text-sm font-extrabold tracking-tight text-white">
-              {SITE_SETTINGS.siteName}
+              {isDevelopersArea
+                ? `${SITE_SETTINGS.brandPrefix} Developers`
+                : SITE_SETTINGS.siteName}
             </div>
             <div className="flex items-center gap-1 text-[10px] text-slate-400">
               <span
@@ -364,7 +481,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 style={{ backgroundColor: activePrimaryColor.c500 }}
               />
               <span className="truncate">
-                {user ? user.name : activePresetLabel}
+                {isDevelopersArea
+                  ? "OAuth SSO & Email API"
+                  : user
+                    ? user.name
+                    : activePresetLabel}
               </span>
             </div>
           </div>
@@ -393,7 +514,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </header>
 
-      {/* Main Content Wrapper (cleanly offset below fixed mobile header) */}
+      {/* Main Content Wrapper */}
       <div className="sse-main-shell flex min-w-0 flex-1 flex-col lg:pl-64">
         <main
           className={`mx-auto w-full max-w-5xl flex-1 pt-5 sm:px-6 lg:px-8 lg:pt-8 ${
@@ -404,7 +525,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </main>
       </div>
 
-      {/* Animated Mobile Vercel-Style Sheet */}
+      {/* Animated Mobile Sheet */}
       {dockOpen && (
         <div className="animate-backdrop-in fixed inset-0 z-50 flex flex-col justify-end bg-black/75 backdrop-blur-sm lg:hidden">
           <div
@@ -418,11 +539,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="mb-3 flex items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-slate-950/70 px-3.5 py-2.5">
               <div className="flex items-center gap-2">
                 <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 text-[10px] font-extrabold text-white">
-                  {SITE_SETTINGS.shortName}
+                  {isDevelopersArea ? (
+                    <Code2 className="h-3.5 w-3.5" />
+                  ) : (
+                    SITE_SETTINGS.shortName
+                  )}
                 </div>
                 <div>
                   <div className="text-xs font-extrabold text-white">
-                    {SITE_SETTINGS.siteName}
+                    {isDevelopersArea
+                      ? `${SITE_SETTINGS.brandPrefix} Developers`
+                      : SITE_SETTINGS.siteName}
                   </div>
                   <div className="text-[10px] text-slate-400">
                     {activePresetLabel} · {activePrimaryColor.label}
@@ -467,149 +594,189 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
             </div>
 
-            <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/70 p-3">
-              <div className="flex min-w-0 items-center gap-2.5">
-                {user?.image ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={user.image}
-                    alt={user.name}
-                    className="h-9 w-9 rounded-full object-cover"
-                  />
-                ) : (
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-xs font-extrabold text-white">
-                    {user
-                      ? user.name.slice(0, 2).toUpperCase()
-                      : SITE_SETTINGS.shortName}
+            {isDevelopersArea ? (
+              /* ISOLATED DEVELOPERS MOBILE SHEET */
+              <div className="space-y-3">
+                <Link
+                  href="/account"
+                  className="flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/80 px-3.5 py-2.5 text-xs font-semibold text-slate-200 hover:border-indigo-500"
+                >
+                  <ArrowLeft className="h-4 w-4 text-indigo-400" />
+                  Back to {SITE_SETTINGS.siteName}
+                </Link>
+
+                <div>
+                  <div className="flex items-center gap-1.5 px-3 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    <Code2 className="h-3 w-3 text-indigo-400" />
+                    Developers
                   </div>
-                )}
-                <div className="min-w-0">
-                  <div className="truncate text-sm font-bold text-white">
-                    {authLoading
-                      ? "Checking session..."
-                      : user
-                        ? user.name
-                        : "Not signed in"}
-                  </div>
-                  <div className="truncate text-[11px] text-slate-400">
-                    {authLoading
-                      ? "Please wait"
-                      : user
-                        ? user.email
-                        : `Sign in to ${SITE_SETTINGS.siteName}`}
+                  <div className="space-y-1">
+                    {filteredDevLinks.map((l, i) =>
+                      renderNavLink(l.href, l.label, l.icon, l.exact, i)
+                    )}
                   </div>
                 </div>
               </div>
+            ) : (
+              /* STANDARD SSE ACCOUNTS MOBILE SHEET */
+              <>
+                <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/70 p-3">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    {user?.image ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={user.image}
+                        alt={user.name}
+                        className="h-9 w-9 rounded-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-xs font-extrabold text-white">
+                        {user
+                          ? user.name.slice(0, 2).toUpperCase()
+                          : SITE_SETTINGS.shortName}
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-bold text-white">
+                        {authLoading
+                          ? "Checking session..."
+                          : user
+                            ? user.name
+                            : "Not signed in"}
+                      </div>
+                      <div className="truncate text-[11px] text-slate-400">
+                        {authLoading
+                          ? "Please wait"
+                          : user
+                            ? user.email
+                            : `Sign in to ${SITE_SETTINGS.siteName}`}
+                      </div>
+                    </div>
+                  </div>
 
-              {!authLoading &&
-                (user ? (
-                  <button
-                    type="button"
-                    onClick={handleSignOut}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-300"
-                  >
-                    <LogOut className="h-3.5 w-3.5" />
-                    Logout
-                  </button>
-                ) : (
-                  <Link
-                    href="/sign-in"
-                    className="rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white"
-                  >
-                    Sign In
-                  </Link>
-                ))}
-            </div>
-
-            <div className="space-y-1">
-              {filteredPrimary.map((l, i) =>
-                renderNavLink(
-                  l.href,
-                  l.label,
-                  l.icon,
-                  l.href === "/" || l.href === "/account",
-                  i
-                )
-              )}
-            </div>
-
-            {filteredAdmin.length > 0 && (
-              <div className="mt-4 border-t border-slate-800/80 pt-4">
-                <div className="flex items-center gap-1.5 px-3 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                  <Shield className="h-3 w-3 text-indigo-400" />
-                  Identity Admin
+                  {!authLoading &&
+                    (user ? (
+                      <button
+                        type="button"
+                        onClick={handleSignOut}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-300"
+                      >
+                        <LogOut className="h-3.5 w-3.5" />
+                        Logout
+                      </button>
+                    ) : (
+                      <Link
+                        href="/sign-in"
+                        className="rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white"
+                      >
+                        Sign In
+                      </Link>
+                    ))}
                 </div>
+
                 <div className="space-y-1">
-                  {filteredAdmin.map((l, i) =>
+                  {filteredPrimary.map((l, i) =>
                     renderNavLink(
                       l.href,
                       l.label,
                       l.icon,
-                      false,
-                      i + filteredPrimary.length
+                      l.href === "/" || l.href === "/account",
+                      i
                     )
                   )}
                 </div>
-              </div>
-            )}
 
-            <div className="mt-4 flex items-center gap-2 border-t border-slate-800/80 pt-3">
-              {legalLinks.map((l, i) =>
-                renderNavLink(l.href, l.label, l.icon, true, i)
-              )}
-            </div>
+                {filteredAdmin.length > 0 && (
+                  <div className="mt-4 border-t border-slate-800/80 pt-4">
+                    <div className="flex items-center gap-1.5 px-3 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      <Shield className="h-3 w-3 text-indigo-400" />
+                      Identity Admin
+                    </div>
+                    <div className="space-y-1">
+                      {filteredAdmin.map((l, i) =>
+                        renderNavLink(
+                          l.href,
+                          l.label,
+                          l.icon,
+                          false,
+                          i + filteredPrimary.length
+                        )
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {canAccessDevelopers && (
+                  <div className="mt-4 border-t border-slate-800/80 pt-4">
+                    <div className="flex items-center gap-1.5 px-3 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      <Code2 className="h-3 w-3 text-emerald-400" />
+                      Platform
+                    </div>
+                    <div className="space-y-1">
+                      {renderNavLink("/developers", "Developers", Code2, false, 0)}
+                    </div>
+                  </div>
+                )}
+
+                <div className="mt-4 flex items-center gap-2 border-t border-slate-800/80 pt-3">
+                  {legalLinks.map((l, i) =>
+                    renderNavLink(l.href, l.label, l.icon, true, i)
+                  )}
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}
 
-      {/* Mobile Floating Dock (hidden on focused OAuth/2FA screens so buttons stay unobstructed) */}
+      {/* Mobile Floating Dock */}
       {!isFocusedAuthFlow && (
-      <div className="sse-mobile-dock fixed left-1/2 z-[60] -translate-x-1/2 lg:hidden">
-        <div className="flex items-center rounded-2xl border border-slate-700/80 bg-[#111520]/95 p-1.5 shadow-[0_10px_35px_rgba(0,0,0,0.65)] backdrop-blur-md">
-          {dockOpen ? (
-            <div className="flex items-center gap-2 px-2">
-              <Search className="h-4 w-4 shrink-0 text-slate-400" />
-              <input
-                value={quickFilter}
-                onChange={(e) => setQuickFilter(e.target.value)}
-                placeholder="Find page..."
-                className="w-36 bg-transparent text-xs text-white placeholder:text-slate-500 focus:outline-none"
-              />
-            </div>
-          ) : (
+        <div className="sse-mobile-dock fixed left-1/2 z-[60] -translate-x-1/2 lg:hidden">
+          <div className="flex items-center rounded-2xl border border-slate-700/80 bg-[#111520]/95 p-1.5 shadow-[0_10px_35px_rgba(0,0,0,0.65)] backdrop-blur-md">
+            {dockOpen ? (
+              <div className="flex items-center gap-2 px-2">
+                <Search className="h-4 w-4 shrink-0 text-slate-400" />
+                <input
+                  value={quickFilter}
+                  onChange={(e) => setQuickFilter(e.target.value)}
+                  placeholder="Find page..."
+                  className="w-36 bg-transparent text-xs text-white placeholder:text-slate-500 focus:outline-none"
+                />
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setDockOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium text-slate-200 transition hover:bg-slate-800/80 active:scale-95"
+              >
+                <Search className="h-3.5 w-3.5 text-indigo-400" />
+                <span>Find</span>
+              </button>
+            )}
+
+            <div className="mx-1 h-5 w-px bg-slate-700/80" />
+
             <button
               type="button"
-              onClick={() => setDockOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium text-slate-200 transition hover:bg-slate-800/80 active:scale-95"
+              onClick={() => setDockOpen((v) => !v)}
+              aria-label="Toggle Menu"
+              className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-slate-800/80 active:scale-95"
             >
-              <Search className="h-3.5 w-3.5 text-indigo-400" />
-              <span>Find</span>
+              <span
+                className={`inline-flex transition-transform duration-300 ${
+                  dockOpen ? "rotate-90" : "rotate-0"
+                }`}
+              >
+                {dockOpen ? (
+                  <X className="h-4 w-4 text-rose-400" />
+                ) : (
+                  <Menu className="h-4 w-4 text-indigo-400" />
+                )}
+              </span>
+              <span>Menu</span>
             </button>
-          )}
-
-          <div className="mx-1 h-5 w-px bg-slate-700/80" />
-
-          <button
-            type="button"
-            onClick={() => setDockOpen((v) => !v)}
-            aria-label="Toggle Menu"
-            className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-slate-800/80 active:scale-95"
-          >
-            <span
-              className={`inline-flex transition-transform duration-300 ${
-                dockOpen ? "rotate-90" : "rotate-0"
-              }`}
-            >
-              {dockOpen ? (
-                <X className="h-4 w-4 text-rose-400" />
-              ) : (
-                <Menu className="h-4 w-4 text-indigo-400" />
-              )}
-            </span>
-            <span>Menu</span>
-          </button>
+          </div>
         </div>
-      </div>
       )}
     </div>
   );
