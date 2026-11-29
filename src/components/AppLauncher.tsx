@@ -1,24 +1,65 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Bot,
   ExternalLink,
+  Globe,
   KeyRound,
   LayoutGrid,
   QrCode,
   ShieldCheck,
+  ShoppingBag,
   Trophy,
 } from "lucide-react";
 import { SITE_SETTINGS } from "@/lib/site-settings";
+import type { EcosystemIconKind, SseEcosystemApp } from "@/lib/ecosystem-apps";
+
+function getIconComponent(kind: EcosystemIconKind) {
+  switch (kind) {
+    case "vault":
+      return KeyRound;
+    case "tournament":
+      return Trophy;
+    case "nexus":
+      return Bot;
+    case "store":
+      return ShoppingBag;
+    default:
+      return Globe;
+  }
+}
 
 export function AppLauncher({ align = "right" }: { align?: "left" | "right" }) {
   const [open, setOpen] = useState(false);
+  const [apps, setApps] = useState<SseEcosystemApp[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+
+  const loadApps = useCallback(async () => {
+    try {
+      const res = await fetch("/api/apps", { cache: "no-store" });
+      if (res.ok) {
+        const j = (await res.json()) as { apps?: SseEcosystemApp[] };
+        if (Array.isArray(j.apps)) {
+          setApps(j.apps);
+        }
+      }
+    } catch {
+      /* ignore transient errors */
+    } finally {
+      setLoaded(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadApps();
+  }, [loadApps]);
 
   useEffect(() => {
     if (!open) return;
+    void loadApps();
     function onOutside(e: MouseEvent) {
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
         setOpen(false);
@@ -33,50 +74,7 @@ export function AppLauncher({ align = "right" }: { align?: "left" | "right" }) {
       document.removeEventListener("mousedown", onOutside);
       document.removeEventListener("keydown", onKey);
     };
-  }, [open]);
-
-  const appItems = [
-    {
-      name: "SSE Accounts",
-      subtitle: "Identity & 2FA",
-      href: "/account",
-      external: false,
-      color: "#22c55e",
-      icon: ShieldCheck,
-    },
-    {
-      name: "SSE Nexus",
-      subtitle: "Bot Hub",
-      href: SITE_SETTINGS.links.nexusAppUrl,
-      external: true,
-      color: "#10b981",
-      icon: Bot,
-    },
-    {
-      name: "SSE Tournament",
-      subtitle: "Brackets & Events",
-      href: SITE_SETTINGS.links.tournamentAppUrl,
-      external: true,
-      color: "#f97316",
-      icon: Trophy,
-    },
-    {
-      name: "SSE Vault",
-      subtitle: "Passwords & TOTP",
-      href: SITE_SETTINGS.links.vaultAppUrl,
-      external: true,
-      color: "#6366f1",
-      icon: KeyRound,
-    },
-    {
-      name: "Device Login",
-      subtitle: "QR / 6-Char Code",
-      href: "/device",
-      external: false,
-      color: "#0ea5e9",
-      icon: QrCode,
-    },
-  ].filter((item) => Boolean(item.href));
+  }, [open, loadApps]);
 
   return (
     <div ref={rootRef} className="relative">
@@ -117,56 +115,104 @@ export function AppLauncher({ align = "right" }: { align?: "left" | "right" }) {
             </div>
 
             <div className="grid grid-cols-2 gap-2">
-              {appItems.map((app) => {
-                const Icon = app.icon;
-                const inner = (
-                  <div className="flex flex-col items-start gap-2 rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 text-left transition hover:border-indigo-500/60 hover:bg-slate-900">
-                    <div className="flex w-full items-center justify-between">
-                      <span
-                        className="flex h-8 w-8 items-center justify-center rounded-lg"
-                        style={{
-                          backgroundColor: `${app.color}22`,
-                          color: app.color,
-                        }}
-                      >
-                        <Icon className="h-4 w-4" />
-                      </span>
-                      {app.external && (
-                        <ExternalLink className="h-3 w-3 text-slate-500" />
-                      )}
+              {/* Built-in SSE Accounts */}
+              <Link href="/account" onClick={() => setOpen(false)}>
+                <div className="flex flex-col items-start gap-2 rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 text-left transition hover:border-indigo-500/60 hover:bg-slate-900">
+                  <div className="flex w-full items-center justify-between">
+                    <span
+                      className="flex h-8 w-8 items-center justify-center rounded-lg"
+                      style={{ backgroundColor: "#22c55e22", color: "#22c55e" }}
+                    >
+                      <ShieldCheck className="h-4 w-4" />
+                    </span>
+                  </div>
+                  <div className="w-full min-w-0">
+                    <div className="truncate text-xs font-bold text-white">
+                      {SITE_SETTINGS.siteName}
                     </div>
-                    <div className="min-w-0">
-                      <div className="truncate text-xs font-bold text-white">
-                        {app.name}
-                      </div>
-                      <div className="truncate text-[10px] text-slate-400">
-                        {app.subtitle}
-                      </div>
+                    <div className="truncate text-[10px] text-slate-400">
+                      Identity &amp; 2FA
                     </div>
                   </div>
-                );
+                </div>
+              </Link>
 
-                return app.external ? (
+              {/* Dynamically Discovered First-Party SSE OAuth Apps */}
+              {apps.map((app) => {
+                const Icon = getIconComponent(app.iconKind);
+                return (
                   <a
-                    key={app.name}
+                    key={app.clientId}
                     href={app.href}
                     target="_blank"
                     rel="noreferrer"
                     onClick={() => setOpen(false)}
                   >
-                    {inner}
+                    <div className="flex flex-col items-start gap-2 rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 text-left transition hover:border-indigo-500/60 hover:bg-slate-900">
+                      <div className="flex w-full items-center justify-between">
+                        {app.icon ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={app.icon}
+                            alt={app.name}
+                            className="h-8 w-8 rounded-lg object-cover"
+                          />
+                        ) : (
+                          <span
+                            className="flex h-8 w-8 items-center justify-center rounded-lg"
+                            style={{
+                              backgroundColor: `${app.accent}22`,
+                              color: app.accent,
+                            }}
+                          >
+                            <Icon className="h-4 w-4" />
+                          </span>
+                        )}
+                        <ExternalLink className="h-3 w-3 text-slate-500" />
+                      </div>
+                      <div className="w-full min-w-0">
+                        <div className="truncate text-xs font-bold text-white">
+                          {app.name}
+                        </div>
+                        <div className="truncate text-[10px] text-slate-400">
+                          {app.badge}
+                        </div>
+                      </div>
+                    </div>
                   </a>
-                ) : (
-                  <Link
-                    key={app.name}
-                    href={app.href}
-                    onClick={() => setOpen(false)}
-                  >
-                    {inner}
-                  </Link>
                 );
               })}
+
+              {/* Built-in Device Login */}
+              <Link href="/device" onClick={() => setOpen(false)}>
+                <div className="flex flex-col items-start gap-2 rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 text-left transition hover:border-indigo-500/60 hover:bg-slate-900">
+                  <div className="flex w-full items-center justify-between">
+                    <span
+                      className="flex h-8 w-8 items-center justify-center rounded-lg"
+                      style={{ backgroundColor: "#0ea5e922", color: "#0ea5e9" }}
+                    >
+                      <QrCode className="h-4 w-4" />
+                    </span>
+                  </div>
+                  <div className="w-full min-w-0">
+                    <div className="truncate text-xs font-bold text-white">
+                      Device Login
+                    </div>
+                    <div className="truncate text-[10px] text-slate-400">
+                      QR / 6-Char Code
+                    </div>
+                  </div>
+                </div>
+              </Link>
             </div>
+
+            {loaded && apps.length === 0 && (
+              <div className="mt-2 rounded-xl border border-slate-800/80 bg-slate-950/60 px-2.5 py-2 text-[10px] text-slate-400">
+                Trusted 1st-Party OAuth apps registered in{" "}
+                <strong className="text-slate-200">Developers → OAuth</strong>{" "}
+                appear here automatically.
+              </div>
+            )}
           </div>
         </>
       )}

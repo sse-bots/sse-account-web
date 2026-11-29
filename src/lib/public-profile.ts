@@ -8,12 +8,9 @@ import {
   resolveUserBadges,
 } from "./badges";
 import {
-  GamingIds,
   ProfileAppearance,
   ProfilePrivacy,
   canViewSection,
-  hasAnyGamingId,
-  normalizeGamingIds,
   resolveProfileAppearance,
   resolveProfilePrivacy,
 } from "./account-features";
@@ -26,10 +23,8 @@ export interface PublicUserProfile {
   emailVerified: boolean;
   twoFactorEnabled: boolean;
   showPublicBadges: boolean;
-  showGamingIds: boolean;
   privacy: ProfilePrivacy;
   appearance: ProfileAppearance;
-  gamingIds: GamingIds | null;
   verification: AccountVerification;
   role: string;
   roleDetails: RoleBadge[];
@@ -161,10 +156,8 @@ export async function getPublicProfileByUsername(
 
   const showSocials = isOwner || canViewSection(privacy.socials, viewerIsSignedIn);
   const showBadges = isOwner || canViewSection(privacy.badges, viewerIsSignedIn);
-  const showGaming = isOwner || canViewSection(privacy.gaming, viewerIsSignedIn);
   const verification = resolveAccountVerification(userDoc.verification);
   const appearance = resolveProfileAppearance(userDoc);
-  const rawGaming = normalizeGamingIds(userDoc.gamingIds);
 
   return {
     status: "ok",
@@ -176,10 +169,8 @@ export async function getPublicProfileByUsername(
       emailVerified,
       twoFactorEnabled,
       showPublicBadges: showBadges,
-      showGamingIds: showGaming && hasAnyGamingId(rawGaming),
       privacy,
       appearance,
-      gamingIds: showGaming && hasAnyGamingId(rawGaming) ? rawGaming : null,
       verification,
       role: roleState.primaryRole,
       roleDetails: roleState.roleDetails,

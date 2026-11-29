@@ -3,7 +3,7 @@ import type { Document, Filter } from "mongodb";
 import { z } from "zod";
 import { getAuthSession } from "@/lib/session";
 import { getAuthCollections, userDocMatch, userIdFilter } from "@/lib/mongodb";
-import { BANNER_PRESETS, normalizeGamingIds } from "@/lib/account-features";
+import { BANNER_PRESETS } from "@/lib/account-features";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -40,7 +40,6 @@ const updateProfileSchema = z.object({
     .object({
       profile: visibilityEnum,
       socials: visibilityEnum,
-      gaming: visibilityEnum,
       badges: visibilityEnum,
     })
     .optional(),
@@ -65,15 +64,6 @@ const updateProfileSchema = z.object({
         )
         .optional()
         .nullable(),
-    })
-    .optional(),
-  gamingIds: z
-    .object({
-      freeFireUid: z.string().trim().max(32).optional().nullable(),
-      mechArenaId: z.string().trim().max(32).optional().nullable(),
-      minecraftIgn: z.string().trim().max(32).optional().nullable(),
-      customGameLabel: z.string().trim().max(32).optional().nullable(),
-      customGameId: z.string().trim().max(48).optional().nullable(),
     })
     .optional(),
 });
@@ -111,7 +101,6 @@ export async function PATCH(req: Request) {
     showPublicBadges,
     privacy,
     appearance,
-    gamingIds,
   } = parsed.data;
   const cleanEmail = email.toLowerCase();
   const cleanUsername = username ? username.toLowerCase() : null;
@@ -182,10 +171,6 @@ export async function PATCH(req: Request) {
       bannerPreset: preset,
       accentColor: appearance.accentColor ? appearance.accentColor.trim() : null,
     };
-  }
-
-  if (gamingIds) {
-    updates.gamingIds = normalizeGamingIds(gamingIds);
   }
 
   await users.updateOne(

@@ -8,7 +8,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ExternalLink,
-  Gamepad2,
   Globe,
   KeyRound,
   Loader2,
@@ -46,7 +45,6 @@ const SCOPE_META: Record<
   "sse:servers": { title: "Linked Discord Servers", icon: Server },
   "sse:activations": { title: "SSE Bot Activations", icon: KeyRound },
   "sse:roles": { title: "Roles & Permissions", icon: Tag },
-  "sse:gaming": { title: "Global Gaming IDs", icon: Gamepad2 },
 };
 
 function ConsentInner() {

@@ -1,18 +1,8 @@
 export type SectionVisibility = "public" | "signed_in" | "private";
-export type NotificationChannel = "email" | "discord_dm" | "both" | "muted";
-
-export interface GamingIds {
-  freeFireUid: string | null;
-  mechArenaId: string | null;
-  minecraftIgn: string | null;
-  customGameLabel: string | null;
-  customGameId: string | null;
-}
 
 export interface ProfilePrivacy {
   profile: SectionVisibility;
   socials: SectionVisibility;
-  gaming: SectionVisibility;
   badges: SectionVisibility;
 }
 
@@ -20,13 +10,6 @@ export interface ProfileAppearance {
   bannerUrl: string | null;
   bannerPreset: string;
   accentColor: string | null;
-}
-
-export interface NotificationPreferences {
-  securityAlerts: NotificationChannel;
-  tournamentUpdates: NotificationChannel;
-  systemAnnouncements: NotificationChannel;
-  newDeviceLoginEmail: boolean;
 }
 
 export interface AccountBanInfo {
@@ -121,61 +104,6 @@ export const PROFILE_ACCENT_SWATCHES = [
   "#eab308",
 ];
 
-export const PERSONAL_API_SCOPES: Array<{
-  id: string;
-  label: string;
-  description: string;
-}> = [
-  {
-    id: "profile:read",
-    label: "Read Profile",
-    description: "Read display name, @username, avatar, verification, and roles.",
-  },
-  {
-    id: "gaming:read",
-    label: "Read Gaming IDs",
-    description: "Read saved Free Fire UID, Mech Arena ID, and Minecraft IGN.",
-  },
-  {
-    id: "badges:read",
-    label: "Read Badges",
-    description: "Read earned achievements and pinned highlight badges.",
-  },
-  {
-    id: "notifications:read",
-    label: "Read Notification Prefs",
-    description: "Let SSE bots check whether you want Discord DM or email alerts.",
-  },
-  {
-    id: "bots:sync",
-    label: "Bot & Webhook Sync",
-    description: "Allow personal scripts or Discord/Telegram bots to authenticate as you.",
-  },
-];
-
-export function normalizeGamingIds(raw: unknown): GamingIds {
-  const obj = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
-  const clean = (v: unknown, max: number): string | null => {
-    if (typeof v !== "string") return null;
-    const t = v.trim().slice(0, max);
-    return t || null;
-  };
-  return {
-    freeFireUid: clean(obj.freeFireUid, 32),
-    mechArenaId: clean(obj.mechArenaId, 32),
-    minecraftIgn: clean(obj.minecraftIgn, 32),
-    customGameLabel: clean(obj.customGameLabel, 32),
-    customGameId: clean(obj.customGameId, 48),
-  };
-}
-
-export function hasAnyGamingId(g: GamingIds | null | undefined): boolean {
-  if (!g) return false;
-  return Boolean(
-    g.freeFireUid || g.mechArenaId || g.minecraftIgn || g.customGameId
-  );
-}
-
 function validVis(
   v: unknown,
   fallback: SectionVisibility
@@ -184,7 +112,9 @@ function validVis(
   return fallback;
 }
 
-export function resolveProfilePrivacy(doc: Record<string, unknown> | null | undefined): ProfilePrivacy {
+export function resolveProfilePrivacy(
+  doc: Record<string, unknown> | null | undefined
+): ProfilePrivacy {
   const raw =
     doc?.privacy && typeof doc.privacy === "object"
       ? (doc.privacy as Record<string, unknown>)
@@ -199,7 +129,6 @@ export function resolveProfilePrivacy(doc: Record<string, unknown> | null | unde
   return {
     profile: validVis(raw.profile, legacyProfile),
     socials: validVis(raw.socials, legacySocials),
-    gaming: validVis(raw.gaming, "public"),
     badges: validVis(raw.badges, legacyBadges),
   };
 }
@@ -221,7 +150,8 @@ export function resolveProfileAppearance(
       ? (doc.appearance as Record<string, unknown>)
       : {};
   const bannerUrl =
-    typeof raw.bannerUrl === "string" && /^https?:\/\/.+/i.test(raw.bannerUrl.trim())
+    typeof raw.bannerUrl === "string" &&
+    /^https?:\/\/.+/i.test(raw.bannerUrl.trim())
       ? raw.bannerUrl.trim()
       : null;
   const presetCandidate =
@@ -235,28 +165,6 @@ export function resolveProfileAppearance(
       ? raw.accentColor.trim()
       : null;
   return { bannerUrl, bannerPreset, accentColor };
-}
-
-function validChannel(
-  v: unknown,
-  fallback: NotificationChannel
-): NotificationChannel {
-  if (v === "email" || v === "discord_dm" || v === "both" || v === "muted") {
-    return v;
-  }
-  return fallback;
-}
-
-export function resolveNotificationPreferences(
-  raw: unknown
-): NotificationPreferences {
-  const obj = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
-  return {
-    securityAlerts: validChannel(obj.securityAlerts, "both"),
-    tournamentUpdates: validChannel(obj.tournamentUpdates, "discord_dm"),
-    systemAnnouncements: validChannel(obj.systemAnnouncements, "email"),
-    newDeviceLoginEmail: obj.newDeviceLoginEmail !== false,
-  };
 }
 
 export function resolveAccountBan(

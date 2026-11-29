@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAuthSession, getConnectedAppsForUser } from "@/lib/session";
 import { getAuthCollections, serializeDoc, userIdFilter } from "@/lib/mongodb";
-import { serializePersonalApiKey } from "@/lib/server-features";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -10,17 +9,13 @@ export async function GET() {
   const ctx = await getAuthSession();
   if (!ctx) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { securityLogs, personalApiKeys } = await getAuthCollections();
-  const [connectedApps, recentLogs, apiKeys] = await Promise.all([
+  const { securityLogs } = await getAuthCollections();
+  const [connectedApps, recentLogs] = await Promise.all([
     getConnectedAppsForUser(ctx.userId),
     securityLogs
       .find({ userId: userIdFilter(ctx.userId) })
       .sort({ createdAt: -1 })
       .limit(50)
-      .toArray(),
-    personalApiKeys
-      .find({ userId: userIdFilter(ctx.userId) })
-      .sort({ createdAt: -1 })
       .toArray(),
   ]);
 
@@ -34,10 +29,8 @@ export async function GET() {
       emailVerified: ctx.emailVerified,
       bio: ctx.bio,
       image: ctx.image,
-      gamingIds: ctx.gamingIds,
       privacy: ctx.privacy,
       appearance: ctx.appearance,
-      notifications: ctx.notifications,
       createdAt: ctx.createdAt,
     },
     security: {
@@ -50,7 +43,6 @@ export async function GET() {
     },
     connections: ctx.linkedAccounts,
     connectedApps,
-    personalApiKeys: apiKeys.map(serializePersonalApiKey),
     verification: ctx.verification,
     roles: ctx.roles,
     permissions: ctx.permissions,

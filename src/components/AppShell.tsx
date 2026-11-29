@@ -7,13 +7,11 @@ import {
   AlertTriangle,
   ArrowLeft,
   Award,
-  Bell,
   Code2,
   Eye,
   FileText,
   Globe,
   Home,
-  Key,
   KeyRound,
   LayoutDashboard,
   LogIn,
@@ -212,8 +210,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             icon: KeyRound,
           },
           { href: "/account/apps", label: "Connected Apps", icon: Globe },
-          { href: "/account/api-keys", label: "API Keys", icon: Key },
-          { href: "/account/notifications", label: "Notifications", icon: Bell },
           { href: "/device", label: "Device Login", icon: QrCode },
         ]
       : authLoading

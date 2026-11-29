@@ -8,7 +8,6 @@ import {
   ChevronRight,
   Edit3,
   ExternalLink,
-  Gamepad2,
   ShieldCheck,
   Sparkles,
   User,
@@ -74,40 +73,6 @@ export function PublicProfileView({
     ? { borderColor: `${profile.appearance.accentColor}66` }
     : undefined;
 
-  const gamingEntries: Array<{
-    game: string;
-    value: string;
-    color: string;
-  }> = [];
-
-  if (profile.gamingIds?.freeFireUid) {
-    gamingEntries.push({
-      game: "Free Fire UID",
-      value: profile.gamingIds.freeFireUid,
-      color: "#f97316",
-    });
-  }
-  if (profile.gamingIds?.mechArenaId) {
-    gamingEntries.push({
-      game: "Mech Arena ID",
-      value: profile.gamingIds.mechArenaId,
-      color: "#06b6d4",
-    });
-  }
-  if (profile.gamingIds?.minecraftIgn) {
-    gamingEntries.push({
-      game: "Minecraft IGN",
-      value: profile.gamingIds.minecraftIgn,
-      color: "#22c55e",
-    });
-  }
-  if (profile.gamingIds?.customGameId) {
-    gamingEntries.push({
-      game: profile.gamingIds.customGameLabel || "Game ID",
-      value: profile.gamingIds.customGameId,
-      color: "#a855f7",
-    });
-  }
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -289,46 +254,6 @@ export function PublicProfileView({
         <BadgeShowcase allBadges={profile.badges} editable={false} />
       ) : (
         <div className="space-y-6">
-          {/* Global Gaming IDs Showcase */}
-          {gamingEntries.length > 0 && (
-            <section className="space-y-3 rounded-3xl border border-slate-800 bg-slate-900/60 p-5 sm:p-6">
-              <div className="flex items-center gap-2">
-                <Gamepad2 className="h-4 w-4 text-indigo-400" />
-                <h2 className="text-sm font-bold text-white">
-                  Gaming Profiles
-                </h2>
-              </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {gamingEntries.map((g) => (
-                  <div
-                    key={g.game}
-                    className="flex items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-950/70 p-3.5"
-                  >
-                    <div className="flex min-w-0 items-center gap-3">
-                      <div
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
-                        style={{
-                          backgroundColor: `${g.color}22`,
-                          color: g.color,
-                        }}
-                      >
-                        <Gamepad2 className="h-4 w-4" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-[11px] font-semibold text-slate-400">
-                          {g.game}
-                        </div>
-                        <div className="truncate font-mono text-xs font-bold text-white">
-                          {g.value}
-                        </div>
-                      </div>
-                    </div>
-                    <CopyButton value={g.value} label="Copy" />
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
 
           {(profile.socials.discord || profile.socials.github) && (
             <section className="space-y-3 rounded-3xl border border-slate-800 bg-slate-900/60 p-5 sm:p-6">

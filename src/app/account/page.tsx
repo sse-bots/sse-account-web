@@ -8,7 +8,6 @@ import {
   CheckCircle2,
   ExternalLink,
   Eye,
-  Gamepad2,
   Globe,
   Link2,
   Palette,
@@ -55,13 +54,6 @@ export default function AccountProfilePage() {
   const [bio, setBio] = useState("");
   const [image, setImage] = useState("");
 
-  // Gaming IDs
-  const [freeFireUid, setFreeFireUid] = useState("");
-  const [mechArenaId, setMechArenaId] = useState("");
-  const [minecraftIgn, setMinecraftIgn] = useState("");
-  const [customGameLabel, setCustomGameLabel] = useState("");
-  const [customGameId, setCustomGameId] = useState("");
-
   // 17:6 Profile Appearance
   const [bannerUrl, setBannerUrl] = useState("");
   const [bannerPreset, setBannerPreset] = useState("default");
@@ -70,7 +62,6 @@ export default function AccountProfilePage() {
   // Per-Section Privacy
   const [privProfile, setPrivProfile] = useState<SectionVisibility>("public");
   const [privSocials, setPrivSocials] = useState<SectionVisibility>("public");
-  const [privGaming, setPrivGaming] = useState<SectionVisibility>("public");
   const [privBadges, setPrivBadges] = useState<SectionVisibility>("public");
 
   const [origin, setOrigin] = useState("");
@@ -83,19 +74,12 @@ export default function AccountProfilePage() {
     setBio(user.bio || "");
     setImage(user.image || "");
 
-    setFreeFireUid(user.gamingIds?.freeFireUid || "");
-    setMechArenaId(user.gamingIds?.mechArenaId || "");
-    setMinecraftIgn(user.gamingIds?.minecraftIgn || "");
-    setCustomGameLabel(user.gamingIds?.customGameLabel || "");
-    setCustomGameId(user.gamingIds?.customGameId || "");
-
     setBannerUrl(user.appearance?.bannerUrl || "");
     setBannerPreset(user.appearance?.bannerPreset || "default");
     setAccentColor(user.appearance?.accentColor || "");
 
     setPrivProfile(user.privacy?.profile || (user.isPublicProfile ? "public" : "private"));
     setPrivSocials(user.privacy?.socials || (user.showPublicSocials ? "public" : "private"));
-    setPrivGaming(user.privacy?.gaming || "public");
     setPrivBadges(user.privacy?.badges || (user.showPublicBadges ? "public" : "private"));
 
     if (typeof window !== "undefined") setOrigin(window.location.origin);
@@ -130,20 +114,12 @@ export default function AccountProfilePage() {
           privacy: {
             profile: privProfile,
             socials: privSocials,
-            gaming: privGaming,
             badges: privBadges,
           },
           appearance: {
             bannerUrl: bannerUrl.trim() || "",
             bannerPreset,
             accentColor: accentColor.trim() || "",
-          },
-          gamingIds: {
-            freeFireUid: freeFireUid.trim() || null,
-            mechArenaId: mechArenaId.trim() || null,
-            minecraftIgn: minecraftIgn.trim() || null,
-            customGameLabel: customGameLabel.trim() || null,
-            customGameId: customGameId.trim() || null,
           },
         }),
       });
@@ -514,7 +490,7 @@ export default function AccountProfilePage() {
         </div>
       )}
 
-      {/* Unified Profile, Gaming IDs, Banner & Privacy Form */}
+      {/* Unified Profile, Banner & Privacy Form */}
       <form onSubmit={handleSave} className="space-y-6">
         {/* 1. Personal Information */}
         <section className="space-y-4 rounded-3xl border border-slate-800 bg-slate-900/60 p-4 sm:p-6">
@@ -590,95 +566,8 @@ export default function AccountProfilePage() {
           </div>
         </section>
 
-        {/* 2. Global Gaming IDs (Single Source of Truth) */}
-        <section className="space-y-4 rounded-3xl border border-slate-800 bg-slate-900/60 p-4 sm:p-6">
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <div className="flex items-center gap-2">
-                <Gamepad2 className="h-4 w-4 text-indigo-400" />
-                <h3 className="text-base font-bold text-white">
-                  Global Gaming IDs
-                </h3>
-              </div>
-              <p className="mt-0.5 text-xs text-slate-400">
-                Save your in-game IDs once. Exposed via the{" "}
-                <code className="text-indigo-300">sse:gaming</code> OAuth scope
-                so SSE Tournament and giveaway bots auto-fill registrations.
-              </p>
-            </div>
-          </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-300">
-                Free Fire UID
-              </label>
-              <input
-                maxLength={32}
-                value={freeFireUid}
-                onChange={(e) => setFreeFireUid(e.target.value)}
-                placeholder="e.g. 2481920412"
-                className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 font-mono text-xs text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-300">
-                Mech Arena ID
-              </label>
-              <input
-                maxLength={32}
-                value={mechArenaId}
-                onChange={(e) => setMechArenaId(e.target.value)}
-                placeholder="e.g. 58291042"
-                className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 font-mono text-xs text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-300">
-                Minecraft IGN
-              </label>
-              <input
-                maxLength={32}
-                value={minecraftIgn}
-                onChange={(e) => setMinecraftIgn(e.target.value)}
-                placeholder="e.g. SSE_Player"
-                className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 font-mono text-xs text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-300">
-                Custom Game Name (optional)
-              </label>
-              <input
-                maxLength={32}
-                value={customGameLabel}
-                onChange={(e) => setCustomGameLabel(e.target.value)}
-                placeholder="e.g. BGMI, Valorant, Clash Royale"
-                className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 text-xs text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-300">
-                Custom Game ID / Tag (optional)
-              </label>
-              <input
-                maxLength={48}
-                value={customGameId}
-                onChange={(e) => setCustomGameId(e.target.value)}
-                placeholder="e.g. Player#IND"
-                className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 font-mono text-xs text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
-              />
-            </div>
-          </div>
-        </section>
-
-        {/* 3. Public Profile Banner (17:6) & Accent Colour */}
+        {/* 2. Public Profile Banner (17:6) & Accent Colour */}
         <section className="space-y-4 rounded-3xl border border-slate-800 bg-slate-900/60 p-4 sm:p-6">
           <div className="flex items-center gap-2">
             <Palette className="h-4 w-4 text-indigo-400" />
@@ -777,7 +666,7 @@ export default function AccountProfilePage() {
             </h3>
           </div>
           <p className="text-xs text-slate-400">
-            Choose independently who can view your profile page, linked Discord / GitHub handles, Gaming IDs, and Achievements.
+            Choose independently who can view your profile page, linked Discord / GitHub handles, and Achievements.
           </p>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -792,11 +681,6 @@ export default function AccountProfilePage() {
                   label: "Linked Discord & GitHub",
                   value: privSocials,
                   set: setPrivSocials,
-                },
-                {
-                  label: "Global Gaming IDs",
-                  value: privGaming,
-                  set: setPrivGaming,
                 },
                 {
                   label: "Badges & Achievements Tab",
@@ -840,7 +724,7 @@ export default function AccountProfilePage() {
             {saved && (
               <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-400">
                 <CheckCircle2 className="h-4 w-4" />
-                Profile, Gaming IDs &amp; privacy saved!
+                Profile &amp; privacy saved!
               </span>
             )}
           </div>

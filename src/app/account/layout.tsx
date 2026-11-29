@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Award, Bell, Globe, Key, KeyRound, LogIn, User } from "lucide-react";
+import { Award, Globe, KeyRound, LogIn, User } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
 import { SITE_SETTINGS } from "@/lib/site-settings";
 
@@ -16,13 +16,6 @@ const ACCOUNT_TABS = [
     exact: false,
   },
   { href: "/account/apps", label: "Connected Apps", icon: Globe, exact: false },
-  { href: "/account/api-keys", label: "API Keys", icon: Key, exact: false },
-  {
-    href: "/account/notifications",
-    label: "Notifications",
-    icon: Bell,
-    exact: false,
-  },
 ];
 
 export default function AccountLayout({

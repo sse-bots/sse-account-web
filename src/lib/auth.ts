@@ -32,9 +32,7 @@ import {
   sendOtpEmail,
 } from "./mailer";
 import {
-  normalizeGamingIds,
   resolveAccountBan,
-  resolveNotificationPreferences,
   resolveProfileAppearance,
   resolveScheduledDeletion,
 } from "./account-features";
@@ -131,8 +129,6 @@ async function resolveOidcClaims(user: Record<string, unknown>) {
   let badgeTiers: unknown = user.badgeTiers;
   let pinnedBadges: unknown = user.pinnedBadges;
   let rawVerification: unknown = user.verification;
-  let rawGamingIds: unknown = user.gamingIds;
-  let rawNotifications: unknown = user.notificationPreferences;
   let freshDoc: Document | null = null;
 
   if (userId) {
@@ -157,8 +153,6 @@ async function resolveOidcClaims(user: Record<string, unknown>) {
         badgeTiers = freshDoc.badgeTiers;
         pinnedBadges = freshDoc.pinnedBadges;
         rawVerification = freshDoc.verification;
-        rawGamingIds = freshDoc.gamingIds;
-        rawNotifications = freshDoc.notificationPreferences;
       }
     } catch {
       // fall back to session fields
@@ -183,9 +177,7 @@ async function resolveOidcClaims(user: Record<string, unknown>) {
   });
 
   const verification = resolveAccountVerification(rawVerification);
-  const gamingIds = normalizeGamingIds(rawGamingIds);
   const appearance = resolveProfileAppearance(freshDoc);
-  const notifications = resolveNotificationPreferences(rawNotifications);
 
   return {
     username,
@@ -199,10 +191,8 @@ async function resolveOidcClaims(user: Record<string, unknown>) {
     sse_badges: badgeState.badgeSlugs,
     sse_verified: verification.isVerified,
     sse_verification: verification,
-    gaming_ids: gamingIds,
     banner_url: appearance.bannerUrl,
     accent_color: appearance.accentColor,
-    notification_preferences: notifications,
     two_factor_enabled: twoFactorEnabled,
   };
 }
@@ -436,15 +426,10 @@ export const auth = betterAuth({
               });
             }
 
-            // 2. New-device login email alert (only when unseen UA/IP + user enabled alerts + mail configured)
+            // 2. New-device login email alert (automatic when unseen device + mail configured)
             const email = typeof userDoc.email === "string" ? userDoc.email : "";
-            const prefs = resolveNotificationPreferences(userDoc.notificationPreferences);
-            const wantsSecurityEmail =
-              prefs.newDeviceLoginEmail &&
-              (prefs.securityAlerts === "email" || prefs.securityAlerts === "both");
 
             if (
-              wantsSecurityEmail &&
               email &&
               !email.endsWith(".sse-world.local") &&
               isEmailProviderConfigured()
@@ -585,7 +570,6 @@ If this was you, no action is needed. Otherwise, revoke active sessions and chan
           sse_permissions: claims.sse_permissions,
           sse_badges: claims.sse_badges,
           sse_verified: claims.sse_verified,
-          gaming_ids: claims.gaming_ids,
           two_factor_enabled: claims.two_factor_enabled,
         };
       },

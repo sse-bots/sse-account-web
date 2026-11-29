@@ -12,9 +12,7 @@ import { usePathname } from "next/navigation";
 import type { AccountVerification, UserBadgeItem } from "@/lib/badges";
 import type {
   AccountBanInfo,
-  GamingIds,
   ImpersonationInfo,
-  NotificationPreferences,
   ProfileAppearance,
   ProfilePrivacy,
   ScheduledDeletionInfo,
@@ -39,8 +37,6 @@ export interface AuthUser {
   showPublicBadges: boolean;
   privacy: ProfilePrivacy;
   appearance: ProfileAppearance;
-  gamingIds: GamingIds;
-  notifications: NotificationPreferences;
   verification: AccountVerification;
   email: string;
   emailVerified: boolean;

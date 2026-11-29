@@ -16,15 +16,11 @@ import {
 } from "./badges";
 import {
   AccountBanInfo,
-  GamingIds,
   ImpersonationInfo,
-  NotificationPreferences,
   ProfileAppearance,
   ProfilePrivacy,
   ScheduledDeletionInfo,
-  normalizeGamingIds,
   resolveAccountBan,
-  resolveNotificationPreferences,
   resolveProfileAppearance,
   resolveProfilePrivacy,
   resolveScheduledDeletion,
@@ -63,8 +59,6 @@ export interface AuthSessionContext {
   showPublicBadges: boolean;
   privacy: ProfilePrivacy;
   appearance: ProfileAppearance;
-  gamingIds: GamingIds;
-  notifications: NotificationPreferences;
   verification: AccountVerification;
   email: string;
   emailVerified: boolean;
@@ -400,10 +394,7 @@ async function buildContextForUser(params: {
   const verification = resolveAccountVerification(userDoc?.verification);
   const privacy = resolveProfilePrivacy(userDoc);
   const appearance = resolveProfileAppearance(userDoc);
-  const gamingIds = normalizeGamingIds(userDoc?.gamingIds);
-  const notifications = resolveNotificationPreferences(
-    userDoc?.notificationPreferences
-  );
+
   const ban = resolveAccountBan(userDoc);
   const scheduledDeletion = resolveScheduledDeletion(userDoc?.scheduledDeletion);
 
@@ -428,8 +419,6 @@ async function buildContextForUser(params: {
     showPublicBadges: privacy.badges !== "private",
     privacy,
     appearance,
-    gamingIds,
-    notifications,
     verification,
     email: resolvedEmail,
     emailVerified,

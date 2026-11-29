@@ -24,7 +24,6 @@ import {
   type BadgeTier,
 } from "@/lib/badges";
 import {
-  normalizeGamingIds,
   resolveAccountBan,
   resolveScheduledDeletion,
 } from "@/lib/account-features";
@@ -66,7 +65,8 @@ export async function GET(req: Request) {
   }
 
   const { searchParams } = new URL(req.url);
-  const q = (searchParams.get("q") || "").trim();
+  const rawQ = (searchParams.get("q") || "").trim();
+  const q = rawQ.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
   const [{ users, sessions }, availableRoles, availableBadges] = await Promise.all([
     getAuthCollections(),
@@ -149,7 +149,6 @@ export async function GET(req: Request) {
         verification: resolveAccountVerification(u.verification),
         ban: resolveAccountBan(u),
         scheduledDeletion: resolveScheduledDeletion(u.scheduledDeletion),
-        gamingIds: normalizeGamingIds(u.gamingIds),
         activeSessionCount,
         role: roleState.primaryRole,
         roles: roleState.roles,
@@ -223,6 +222,17 @@ export async function PATCH(req: Request) {
         return NextResponse.json(
           { error: "You cannot ban your own account." },
           { status: 400 }
+        );
+      }
+      const targetRoles = await resolveUserRolesAndPermissions({
+        storedRoles: targetUser.roles,
+        discordId: typeof targetUser.discordId === "string" ? targetUser.discordId : null,
+        email: typeof targetUser.email === "string" ? targetUser.email : null,
+      });
+      if ((targetRoles.isOwner || targetRoles.isHead || targetRoles.isEnvAdmin) && !ctx.isOwner) {
+        return NextResponse.json(
+          { error: "You cannot suspend an SSE Owner or Head account." },
+          { status: 403 }
         );
       }
       const now = new Date();
