@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   Award,
+  BookOpen,
   Code2,
   Eye,
   FileText,
@@ -20,10 +21,12 @@ import {
   Menu,
   Monitor,
   Moon,
+  Palette,
   QrCode,
   Scale,
   Search,
   Shield,
+  SlidersHorizontal,
   ShieldAlert,
   Sun,
   Tag,
@@ -59,6 +62,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     pathname.startsWith("/two-factor") ||
     pathname.startsWith("/forgot-password");
   const isDevelopersArea = pathname.startsWith("/developers");
+  const isStudioArea = pathname.startsWith("/studio");
+  const isIsolatedPortal = isDevelopersArea || isStudioArea;
 
   const [quickFilter, setQuickFilter] = useState("");
   const [theme, setTheme] = useState<ThemeState>({
@@ -162,9 +167,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const canManageUsers = Boolean(
     user?.isAdmin || perms.includes("*") || perms.includes("users:manage")
   );
+  const canManageScopes = Boolean(
+    user?.isAdmin ||
+      perms.includes("*") ||
+      perms.includes("scopes:manage") ||
+      perms.includes("oauth:manage")
+  );
   const canAccessDevelopers = Boolean(
     canManageOAuth || canManageEmails || perms.includes("developer:access")
   );
+  const canAccessStudio = Boolean(canManageRoles || canManageScopes);
 
   const developerPortalLinks = [
     { href: "/developers", label: "Overview", icon: LayoutDashboard, exact: true },
@@ -188,6 +200,48 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           },
         ]
       : []),
+    {
+      href: "/scopes",
+      label: "Scopes Reference",
+      icon: BookOpen,
+      exact: false,
+    },
+  ];
+
+  const studioPortalLinks = [
+    { href: "/studio", label: "Overview", icon: LayoutDashboard, exact: true },
+    ...(canManageRoles
+      ? [
+          {
+            href: "/studio/roles",
+            label: "Roles Studio",
+            icon: Tag,
+            exact: false,
+          },
+          {
+            href: "/studio/badges",
+            label: "Badges Studio",
+            icon: Award,
+            exact: false,
+          },
+        ]
+      : []),
+    ...(canManageScopes
+      ? [
+          {
+            href: "/studio/scopes",
+            label: "Scope Studio",
+            icon: SlidersHorizontal,
+            exact: false,
+          },
+        ]
+      : []),
+    {
+      href: "/scopes",
+      label: "Scopes Reference",
+      icon: BookOpen,
+      exact: false,
+    },
   ];
 
   const primaryLinks = [
@@ -224,12 +278,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   ];
 
   const adminLinks = [
-    ...(canManageRoles
-      ? [
-          { href: "/admin/roles", label: "Roles & Permissions", icon: Tag },
-          { href: "/admin/badges", label: "Badges Studio", icon: Award },
-        ]
-      : []),
     ...(canManageUsers
       ? [{ href: "/admin/users", label: "Registered Users", icon: Users }]
       : []),
@@ -244,6 +292,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const filteredDevLinks = q
     ? developerPortalLinks.filter((l) => l.label.toLowerCase().includes(q))
     : developerPortalLinks;
+  const filteredStudioLinks = q
+    ? studioPortalLinks.filter((l) => l.label.toLowerCase().includes(q))
+    : studioPortalLinks;
   const filteredPrimary = q
     ? primaryLinks.filter((l) => l.label.toLowerCase().includes(q))
     : primaryLinks;
@@ -294,12 +345,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <aside className="hidden border-slate-800/80 bg-[#0a0d14] lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:flex lg:w-64 lg:flex-col lg:border-r lg:border-slate-800/80 lg:bg-[#0a0d14]">
         <div className="flex h-16 items-center justify-between gap-1 border-b border-slate-800/80 px-3.5">
           <Link
-            href={isDevelopersArea ? "/developers" : "/"}
+            href={isDevelopersArea ? "/developers" : isStudioArea ? "/studio" : "/"}
             className="flex min-w-0 items-center gap-2.5"
           >
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-xs font-extrabold text-white shadow-lg shadow-indigo-500/25">
               {isDevelopersArea ? (
                 <Code2 className="h-4 w-4" />
+              ) : isStudioArea ? (
+                <Palette className="h-4 w-4" />
               ) : (
                 SITE_SETTINGS.shortName
               )}
@@ -308,12 +361,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <div className="truncate text-sm font-bold text-white">
                 {isDevelopersArea
                   ? `${SITE_SETTINGS.brandPrefix} Developers`
-                  : SITE_SETTINGS.siteName}
+                  : isStudioArea
+                    ? `${SITE_SETTINGS.brandPrefix} Studio`
+                    : SITE_SETTINGS.siteName}
               </div>
               <div className="truncate text-[11px] text-slate-400">
                 {isDevelopersArea
                   ? "OAuth SSO & Email API"
-                  : SITE_SETTINGS.tagline}
+                  : isStudioArea
+                    ? "Roles, Badges & Scopes"
+                    : SITE_SETTINGS.tagline}
               </div>
             </div>
           </Link>
@@ -339,7 +396,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             />
           </div>
 
-          {isDevelopersArea ? (
+          {isIsolatedPortal ? (
             <div className="space-y-4">
               <Link
                 href="/account"
@@ -352,15 +409,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <div>
                 <div className="flex items-center justify-between px-3 pb-1.5">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                    Developers
+                    {isDevelopersArea ? "Developers" : "Identity Studio"}
                   </span>
                   <span className="rounded bg-indigo-500/20 px-1.5 py-0.5 text-[9px] font-bold text-indigo-300">
-                    API
+                    {isDevelopersArea ? "API" : "STUDIO"}
                   </span>
                 </div>
                 <nav className="space-y-1">
-                  {filteredDevLinks.map((l, i) =>
-                    renderNavLink(l.href, l.label, l.icon, l.exact, i)
+                  {(isDevelopersArea ? filteredDevLinks : filteredStudioLinks).map(
+                    (l, i) => renderNavLink(l.href, l.label, l.icon, l.exact, i)
                   )}
                 </nav>
               </div>
@@ -410,31 +467,41 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </div>
               )}
 
-              {canAccessDevelopers &&
-                (!q ||
-                  "developers".includes(q) ||
-                  "oauth".includes(q) ||
-                  "email".includes(q)) && (
-                  <div>
-                    <div className="flex items-center justify-between px-3 pb-1.5">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                        Platform
-                      </span>
-                      <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300">
-                        DEV
-                      </span>
-                    </div>
-                    <nav className="space-y-1">
-                      {renderNavLink("/developers", "Developers", Code2, false, 0)}
-                    </nav>
+              {(canAccessStudio || canAccessDevelopers || !q || "scopes".includes(q)) && (
+                <div>
+                  <div className="flex items-center justify-between px-3 pb-1.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      Platform
+                    </span>
+                    <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300">
+                      SSE
+                    </span>
                   </div>
-                )}
+                  <nav className="space-y-1">
+                    {canAccessStudio &&
+                      (!q ||
+                        "studio".includes(q) ||
+                        "roles".includes(q) ||
+                        "badges".includes(q) ||
+                        "scopes".includes(q)) &&
+                      renderNavLink("/studio", "Studio", Palette, false, 0)}
+                    {canAccessDevelopers &&
+                      (!q ||
+                        "developers".includes(q) ||
+                        "oauth".includes(q) ||
+                        "email".includes(q)) &&
+                      renderNavLink("/developers", "Developers", Code2, false, 1)}
+                    {(!q || "scopes".includes(q) || "docs".includes(q)) &&
+                      renderNavLink("/scopes", "Scopes Reference", BookOpen, false, 2)}
+                  </nav>
+                </div>
+              )}
             </>
           )}
         </div>
 
         <div className="space-y-3 border-t border-slate-800/80 p-3">
-          {!isDevelopersArea && (
+          {!isIsolatedPortal && (
             <div className="flex items-center justify-center gap-3 text-[11px] text-slate-500">
               <Link href="/privacy" className="hover:text-slate-300">
                 Privacy
@@ -465,12 +532,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Fixed Mobile Top Header */}
       <header className="sse-mobile-header flex items-center justify-between gap-2 border-b border-slate-800/80 bg-[#0a0d14]/90 backdrop-blur-md lg:hidden">
         <Link
-          href={isDevelopersArea ? "/developers" : "/"}
+          href={isDevelopersArea ? "/developers" : isStudioArea ? "/studio" : "/"}
           className="flex min-w-0 items-center gap-2.5"
         >
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-[11px] font-extrabold text-white shadow-md shadow-indigo-500/25">
             {isDevelopersArea ? (
               <Code2 className="h-4 w-4" />
+            ) : isStudioArea ? (
+              <Palette className="h-4 w-4" />
             ) : (
               SITE_SETTINGS.shortName
             )}
@@ -479,7 +548,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="truncate text-sm font-extrabold tracking-tight text-white">
               {isDevelopersArea
                 ? `${SITE_SETTINGS.brandPrefix} Developers`
-                : SITE_SETTINGS.siteName}
+                : isStudioArea
+                  ? `${SITE_SETTINGS.brandPrefix} Studio`
+                  : SITE_SETTINGS.siteName}
             </div>
             <div className="flex items-center gap-1 text-[10px] text-slate-400">
               <span
@@ -489,9 +560,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <span className="truncate">
                 {isDevelopersArea
                   ? "OAuth SSO & Email API"
-                  : user
-                    ? user.name
-                    : activePresetLabel}
+                  : isStudioArea
+                    ? "Roles, Badges & Scopes"
+                    : user
+                      ? user.name
+                      : activePresetLabel}
               </span>
             </div>
           </div>
@@ -627,6 +700,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 text-[10px] font-extrabold text-white">
                   {isDevelopersArea ? (
                     <Code2 className="h-3.5 w-3.5" />
+                  ) : isStudioArea ? (
+                    <Palette className="h-3.5 w-3.5" />
                   ) : (
                     SITE_SETTINGS.shortName
                   )}
@@ -635,7 +710,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <div className="text-xs font-extrabold text-white">
                     {isDevelopersArea
                       ? `${SITE_SETTINGS.brandPrefix} Developers`
-                      : SITE_SETTINGS.siteName}
+                      : isStudioArea
+                        ? `${SITE_SETTINGS.brandPrefix} Studio`
+                        : SITE_SETTINGS.siteName}
                   </div>
                   <div className="text-[10px] text-slate-400">
                     {activePresetLabel} · {activePrimaryColor.label}
@@ -680,7 +757,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
             </div>
 
-            {isDevelopersArea ? (
+            {isIsolatedPortal ? (
               <div className="space-y-3">
                 <Link
                   href="/account"
@@ -692,11 +769,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
                 <div>
                   <div className="flex items-center gap-1.5 px-3 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                    <Code2 className="h-3 w-3 text-indigo-400" />
-                    Developers
+                    {isDevelopersArea ? (
+                      <Code2 className="h-3 w-3 text-indigo-400" />
+                    ) : (
+                      <Palette className="h-3 w-3 text-violet-400" />
+                    )}
+                    {isDevelopersArea ? "Developers" : "Identity Studio"}
                   </div>
                   <div className="space-y-1">
-                    {filteredDevLinks.map((l, i) =>
+                    {(isDevelopersArea
+                      ? filteredDevLinks
+                      : filteredStudioLinks
+                    ).map((l, i) =>
                       renderNavLink(l.href, l.label, l.icon, l.exact, i)
                     )}
                   </div>
@@ -759,17 +843,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   </div>
                 )}
 
-                {canAccessDevelopers && (
-                  <div className="mt-4 border-t border-slate-800/80 pt-4">
-                    <div className="flex items-center gap-1.5 px-3 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                      <Code2 className="h-3 w-3 text-emerald-400" />
-                      Platform
-                    </div>
-                    <div className="space-y-1">
-                      {renderNavLink("/developers", "Developers", Code2, false, 0)}
-                    </div>
+                <div className="mt-4 border-t border-slate-800/80 pt-4">
+                  <div className="flex items-center gap-1.5 px-3 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    <Code2 className="h-3 w-3 text-emerald-400" />
+                    Platform
                   </div>
-                )}
+                  <div className="space-y-1">
+                    {canAccessStudio &&
+                      renderNavLink("/studio", "Studio", Palette, false, 0)}
+                    {canAccessDevelopers &&
+                      renderNavLink("/developers", "Developers", Code2, false, 1)}
+                    {renderNavLink("/scopes", "Scopes Reference", BookOpen, false, 2)}
+                  </div>
+                </div>
 
                 <div className="mt-4 flex items-center gap-2 border-t border-slate-800/80 pt-3">
                   {legalLinks.map((l, i) =>

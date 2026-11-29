@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import {
   Check,
   Edit3,
@@ -16,16 +17,14 @@ import {
 } from "lucide-react";
 import { CopyButton } from "@/components/CopyButton";
 import { SITE_SETTINGS } from "@/lib/site-settings";
+import { SYSTEM_DEFAULT_SCOPES, type OAuthScopeDefinition } from "@/lib/scope-constants";
 
-const AVAILABLE_SCOPES = [
-  { id: "openid", label: "openid" },
-  { id: "profile", label: "profile" },
-  { id: "email", label: "email" },
-  { id: "offline_access", label: "offline_access" },
-  { id: "sse:servers", label: "sse:servers" },
-  { id: "sse:activations", label: "sse:activations" },
-  { id: "sse:roles", label: "sse:roles" },
-];
+const FALLBACK_SCOPES: Array<{ id: string; label: string; title: string }> =
+  SYSTEM_DEFAULT_SCOPES.map((s) => ({
+    id: s.slug,
+    label: s.slug,
+    title: s.title,
+  }));
 
 interface OAuthClientRow {
   clientId: string;
@@ -44,6 +43,9 @@ interface OAuthClientRow {
 
 export default function AdminOAuthClientsPage() {
   const [clients, setClients] = useState<OAuthClientRow[]>([]);
+  const [availableScopes, setAvailableScopes] = useState<
+    Array<{ id: string; label: string; title: string }>
+  >(FALLBACK_SCOPES);
   const [loading, setLoading] = useState(true);
 
   // Create form state
@@ -91,10 +93,21 @@ export default function AdminOAuthClientsPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/admin/oauth-clients", { cache: "no-store", credentials: "include" });
+      const [res, scopeRes] = await Promise.all([
+        fetch("/api/admin/oauth-clients", { cache: "no-store", credentials: "include" }),
+        fetch("/api/scopes", { cache: "no-store" }),
+      ]);
       if (res.ok) {
         const j = await res.json();
         setClients(j.clients || []);
+      }
+      if (scopeRes.ok) {
+        const sj = (await scopeRes.json()) as { scopes?: OAuthScopeDefinition[] };
+        if (Array.isArray(sj.scopes) && sj.scopes.length > 0) {
+          setAvailableScopes(
+            sj.scopes.map((s) => ({ id: s.slug, label: s.slug, title: s.title }))
+          );
+        }
       }
     } finally {
       setLoading(false);
@@ -432,11 +445,19 @@ export default function AdminOAuthClientsPage() {
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-slate-300">
-              Allowed OAuth Scopes
-            </label>
+            <div className="mb-1.5 flex items-center justify-between">
+              <label className="text-xs font-medium text-slate-300">
+                Allowed OAuth Scopes
+              </label>
+              <Link
+                href="/studio/scopes"
+                className="text-[11px] font-semibold text-indigo-400 hover:underline"
+              >
+                Manage Scopes in Scope Studio →
+              </Link>
+            </div>
             <div className="flex flex-wrap gap-2">
-              {AVAILABLE_SCOPES.map((s) => {
+              {availableScopes.map((s) => {
                 const active = scopes.includes(s.id);
                 return (
                   <button
@@ -594,7 +615,7 @@ export default function AdminOAuthClientsPage() {
                         Allowed Scopes
                       </label>
                       <div className="flex flex-wrap gap-2">
-                        {AVAILABLE_SCOPES.map((s) => {
+                        {availableScopes.map((s) => {
                           const active = editScopes.includes(s.id);
                           return (
                             <button
