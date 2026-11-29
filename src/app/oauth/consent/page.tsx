@@ -25,6 +25,8 @@ import { authClient } from "@/lib/auth-client";
 import { useAuth } from "@/components/AuthContext";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { SITE_SETTINGS } from "@/lib/site-settings";
+import { ScopeIcon } from "@/components/ScopeIcon";
+import type { OAuthScopeDefinition } from "@/lib/scope-constants";
 
 interface ResolvedClientMeta {
   name: string | null;
@@ -55,10 +57,28 @@ function ConsentInner() {
   const scopes = rawScope.split(/\s+/).filter(Boolean);
 
   const [clientMeta, setClientMeta] = useState<ResolvedClientMeta | null>(null);
+  const [scopeCatalog, setScopeCatalog] = useState<
+    Record<string, OAuthScopeDefinition>
+  >({});
   const [loadingClient, setLoadingClient] = useState(Boolean(clientId));
   const [showTechDetails, setShowTechDetails] = useState(false);
   const [submitting, setSubmitting] = useState<"accept" | "deny" | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch("/api/scopes", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (Array.isArray(d?.scopes)) {
+          const map: Record<string, OAuthScopeDefinition> = {};
+          for (const sc of d.scopes as OAuthScopeDefinition[]) {
+            map[sc.slug] = sc;
+          }
+          setScopeCatalog(map);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (!clientId) return;

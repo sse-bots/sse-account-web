@@ -23,6 +23,7 @@ import {
   logSecurityEvent,
 } from "./mongodb";
 import { SITE_SETTINGS } from "./site-settings";
+import { getActiveScopeSlugs } from "./scopes";
 import { isEnvAdminMatch, resolveUserRolesAndPermissions } from "./roles";
 import { resolveAccountVerification, resolveUserBadges } from "./badges";
 import {
@@ -248,7 +249,8 @@ if (SITE_SETTINGS.features.enableGitHubOAuth) {
   };
 }
 
-export const auth = betterAuth({
+function createAuthInstance(activeScopes: string[]) {
+  return betterAuth({
   appName: SITE_SETTINGS.siteName,
   baseURL: appUrl,
   trustedOrigins,
@@ -552,7 +554,7 @@ If this was you, no action is needed. Otherwise, revoke active sessions and chan
     oauthProvider({
       loginPage: "/sign-in",
       consentPage: "/oauth/consent",
-      scopes: SITE_SETTINGS.oauth.defaultScopes,
+      scopes: activeScopes,
       allowPublicClientPrelogin: true,
       customUserInfoClaims: async ({ user }) => {
         return resolveOidcClaims(user as unknown as Record<string, unknown>);
@@ -577,5 +579,33 @@ If this was you, no action is needed. Otherwise, revoke active sessions and chan
     nextCookies(),
   ],
 });
+}
+
+export const auth = createAuthInstance(SITE_SETTINGS.oauth.defaultScopes);
+
+let liveAuthState: {
+  sig: string;
+  instance: ReturnType<typeof createAuthInstance>;
+} = {
+  sig: [...SITE_SETTINGS.oauth.defaultScopes].sort().join(" "),
+  instance: auth,
+};
+
+/**
+ * Returns a Better Auth instance whose OAuth Provider `scopes` list is synced
+ * live with MongoDB `oauth_scopes` — custom scopes created in Scope Studio work
+ * immediately without redeploying!
+ */
+export async function getLiveAuth(): Promise<ReturnType<typeof createAuthInstance>> {
+  const activeSlugs = await getActiveScopeSlugs();
+  const sig = [...activeSlugs].sort().join(" ");
+  if (sig !== liveAuthState.sig) {
+    liveAuthState = {
+      sig,
+      instance: createAuthInstance(activeSlugs),
+    };
+  }
+  return liveAuthState.instance;
+}
 
 export type Session = typeof auth.$Infer.Session;

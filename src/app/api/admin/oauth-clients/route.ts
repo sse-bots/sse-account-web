@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import crypto from "crypto";
 import { z } from "zod";
-import { auth } from "@/lib/auth";
+import { getLiveAuth } from "@/lib/auth";
 import { getAuthSession } from "@/lib/session";
 import { getAuthCollections, serializeDoc } from "@/lib/mongodb";
 import { SITE_SETTINGS } from "@/lib/site-settings";
@@ -90,8 +90,9 @@ export async function POST(req: Request) {
 
   const hdrs = await headers();
   try {
+    const liveAuth = await getLiveAuth();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const api = auth.api as any;
+    const api = liveAuth.api as any;
     const createFn = api.adminCreateOAuthClient || api.createOAuthClient;
     if (!createFn) {
       return NextResponse.json(

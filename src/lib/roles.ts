@@ -70,6 +70,13 @@ export const AVAILABLE_PERMISSIONS: Array<{
     group: "Accounts",
   },
   {
+    key: "scopes:manage",
+    label: "Manage OAuth Scopes",
+    description:
+      "Create, edit, and document OAuth/OIDC scopes inside Scope Studio.",
+    group: "Accounts",
+  },
+  {
     key: "email:manage",
     label: "Manage Email API Clients",
     description:
@@ -448,5 +455,31 @@ export function canManageEmailClients(
   if (!user) return false;
   return (
     hasPermission(user, "email:manage") || hasPermission(user, "oauth:manage")
+  );
+}
+
+export function canManageScopes(
+  user:
+    | { permissions?: string[]; isAdmin?: boolean; isOwner?: boolean }
+    | null
+    | undefined
+): boolean {
+  if (!user) return false;
+  return (
+    hasPermission(user, "scopes:manage") || hasPermission(user, "oauth:manage")
+  );
+}
+
+export function canAccessStudio(
+  user:
+    | { permissions?: string[]; isAdmin?: boolean; isOwner?: boolean }
+    | null
+    | undefined
+): boolean {
+  if (!user) return false;
+  return (
+    hasPermission(user, "roles:manage") ||
+    hasPermission(user, "scopes:manage") ||
+    hasPermission(user, "oauth:manage")
   );
 }

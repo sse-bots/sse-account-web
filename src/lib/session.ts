@@ -223,7 +223,7 @@ export async function getConnectedAppsForUser(
         clientUri: typeof meta?.uri === "string" ? meta.uri : null,
         clientIcon: typeof meta?.icon === "string" ? meta.icon : null,
         scopes,
-        connectionType: (meta?.skipConsent && !info.hasConsent
+        connectionType: (meta?.skipConsent
           ? "trusted"
           : "authorized") as "trusted" | "authorized",
         connectedAt: info.connectedAt ? info.connectedAt.toISOString() : null,

@@ -104,6 +104,7 @@ export async function getAuthCollections() {
     oauthRefreshTokens: db.collection<Document>("oauthRefreshToken"),
     roles: db.collection<Document>("roles"),
     badges: db.collection<Document>("badges"),
+    oauthScopes: db.collection<Document>("oauth_scopes"),
     securityLogs: db.collection<Document>("security_logs"),
     emailClients: db.collection<Document>("email_clients"),
     emailApiLogs: db.collection<Document>("email_api_logs"),

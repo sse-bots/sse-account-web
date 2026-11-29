@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { ExternalLink, Globe, ShieldCheck, Trash2 } from "lucide-react";
 import { SITE_SETTINGS } from "@/lib/site-settings";
+import type { OAuthScopeDefinition } from "@/lib/scope-constants";
 
 interface ConsentRow {
   id: string;
@@ -17,18 +18,30 @@ interface ConsentRow {
 
 export default function AccountConnectedAppsPage() {
   const [consents, setConsents] = useState<ConsentRow[]>([]);
+  const [scopeMap, setScopeMap] = useState<Record<string, OAuthScopeDefinition>>({});
   const [loading, setLoading] = useState(true);
 
   async function load() {
     setLoading(true);
     try {
-      const res = await fetch("/api/account/consents", {
-        cache: "no-store",
-        credentials: "include",
-      });
+      const [res, scRes] = await Promise.all([
+        fetch("/api/account/consents", {
+          cache: "no-store",
+          credentials: "include",
+        }),
+        fetch("/api/scopes", { cache: "no-store" }),
+      ]);
       if (res.ok) {
         const j = await res.json();
         setConsents(j.consents || []);
+      }
+      if (scRes.ok) {
+        const sj = (await scRes.json()) as { scopes?: OAuthScopeDefinition[] };
+        if (Array.isArray(sj.scopes)) {
+          const next: Record<string, OAuthScopeDefinition> = {};
+          for (const sc of sj.scopes) next[sc.slug] = sc;
+          setScopeMap(next);
+        }
       }
     } finally {
       setLoading(false);
@@ -123,14 +136,22 @@ export default function AccountConnectedAppsPage() {
                 )}
 
                 <div className="flex flex-wrap gap-1.5 pt-0.5">
-                  {c.scopes.map((s) => (
-                    <span
-                      key={s}
-                      className="rounded bg-slate-800 px-2 py-0.5 font-mono text-[10px] text-slate-300"
-                    >
-                      {s}
-                    </span>
-                  ))}
+                  {c.scopes.map((s) => {
+                    const info = scopeMap[s];
+                    return (
+                      <span
+                        key={s}
+                        title={
+                          info
+                            ? `${info.title}: ${info.description}`
+                            : s
+                        }
+                        className="rounded bg-slate-800 px-2 py-0.5 font-mono text-[10px] text-slate-300"
+                      >
+                        {s}
+                      </span>
+                    );
+                  })}
                 </div>
               </div>
 

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   ArrowLeft,
+  BookOpen,
   Code2,
   Globe,
   LayoutDashboard,
@@ -126,13 +127,22 @@ export default function DevelopersLayout({
           </p>
         </div>
 
-        <Link
-          href="/account"
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/80 px-3.5 py-2 text-xs font-semibold text-slate-300 transition hover:border-indigo-500/60 hover:text-white"
-        >
-          <ArrowLeft className="h-3.5 w-3.5 text-indigo-400" />
-          Back to {SITE_SETTINGS.siteName}
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/scopes"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/80 px-3.5 py-2 text-xs font-semibold text-slate-300 transition hover:border-emerald-500/60 hover:text-white"
+          >
+            <BookOpen className="h-3.5 w-3.5 text-emerald-400" />
+            Scopes Reference
+          </Link>
+          <Link
+            href="/account"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/80 px-3.5 py-2 text-xs font-semibold text-slate-300 transition hover:border-indigo-500/60 hover:text-white"
+          >
+            <ArrowLeft className="h-3.5 w-3.5 text-indigo-400" />
+            Back to {SITE_SETTINGS.siteName}
+          </Link>
+        </div>
       </div>
 
       <nav className="no-scrollbar flex items-center gap-1.5 overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/70 p-1.5 sm:gap-2">
