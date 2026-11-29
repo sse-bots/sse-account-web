@@ -103,6 +103,8 @@ export async function getAuthCollections() {
     roles: db.collection<Document>("roles"),
     badges: db.collection<Document>("badges"),
     securityLogs: db.collection<Document>("security_logs"),
+    emailClients: db.collection<Document>("email_clients"),
+    emailApiLogs: db.collection<Document>("email_api_logs"),
   };
 }
 

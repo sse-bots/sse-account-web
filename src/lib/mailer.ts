@@ -368,3 +368,309 @@ export async function sendOtpEmail(params: {
   });
   throw new Error(unconfigured);
 }
+
+export function sanitizeSenderDisplayName(name: string): string {
+  const cleaned = (name || "")
+    .replace(/[\r\n<>"]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 60);
+  return cleaned || SITE_SETTINGS.siteName;
+}
+
+function formatFromHeader(displayName: string, baseFrom: string): string {
+  const safeName = sanitizeSenderDisplayName(displayName);
+  const addr = extractEmailAddress(baseFrom);
+  if (!addr || !addr.includes("@")) {
+    return `${safeName} <onboarding@resend.dev>`;
+  }
+  return `${safeName} <${addr}>`;
+}
+
+export function getResolvedSenderPreview(fromName?: string): {
+  resendFrom: string;
+  smtpFrom: string;
+  activeFrom: string;
+} {
+  const name = sanitizeSenderDisplayName(fromName || SITE_SETTINGS.siteName);
+  const resendFrom = formatFromHeader(name, resolveResendFromAddress());
+  const smtpFrom = formatFromHeader(name, resolveSmtpFromAddress());
+  const activeFrom = isResendConfigured()
+    ? resendFrom
+    : isSmtpConfigured()
+      ? smtpFrom
+      : resendFrom;
+  return { resendFrom, smtpFrom, activeFrom };
+}
+
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+export interface BrandedEmailTemplateInput {
+  heading: string;
+  message: string;
+  code?: string;
+  actionLabel?: string;
+  actionUrl?: string;
+  footer?: string;
+  accentColor?: string;
+}
+
+export function buildAppEmailHtml(params: {
+  appName: string;
+  template: BrandedEmailTemplateInput;
+}): string {
+  const appName = escapeHtml(sanitizeSenderDisplayName(params.appName));
+  const heading = escapeHtml(params.template.heading);
+  const messageHtml = escapeHtml(params.template.message).replace(/\n/g, "<br/>");
+  const accent =
+    params.template.accentColor &&
+    /^#[0-9a-fA-F]{6}$/.test(params.template.accentColor)
+      ? params.template.accentColor
+      : "#16a34a";
+
+  const codeBlock = params.template.code
+    ? `<div style="margin:22px 0;padding:16px 12px;text-align:center;background:#070b14;border:1px solid #1e293b;border-radius:14px;font-family:monospace;font-size:26px;font-weight:800;letter-spacing:6px;color:#ffffff;">${escapeHtml(params.template.code)}</div>`
+    : "";
+
+  const ctaBlock =
+    params.template.actionLabel &&
+    params.template.actionUrl &&
+    /^https?:\/\//i.test(params.template.actionUrl)
+      ? `<div style="margin:24px 0 8px;text-align:center;"><a href="${escapeHtml(params.template.actionUrl)}" style="display:inline-block;padding:12px 24px;border-radius:12px;background:${accent};color:#ffffff;font-weight:700;font-size:14px;text-decoration:none;">${escapeHtml(params.template.actionLabel)}</a></div>`
+      : "";
+
+  const footer = escapeHtml(
+    params.template.footer ||
+      `Sent securely by ${sanitizeSenderDisplayName(params.appName)} via ${SITE_SETTINGS.siteName}.`
+  );
+
+  return `
+<!DOCTYPE html>
+<html>
+<body style="margin:0;padding:24px;background:#070b14;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#e2e8f0;">
+  <div style="max-width:520px;margin:0 auto;background:#0f172a;border:1px solid #1e293b;border-radius:20px;padding:32px;">
+    <div style="display:inline-block;padding:7px 14px;border-radius:12px;background:${accent};color:#ffffff;font-weight:800;font-size:13px;letter-spacing:0.4px;">
+      ${appName}
+    </div>
+    <h1 style="margin:20px 0 10px;font-size:22px;color:#ffffff;line-height:1.3;">${heading}</h1>
+    <p style="margin:0;font-size:14px;line-height:1.65;color:#cbd5e1;">${messageHtml}</p>
+    ${codeBlock}
+    ${ctaBlock}
+    <p style="margin:24px 0 0;padding-top:16px;border-top:1px solid #1e293b;font-size:12px;color:#64748b;line-height:1.6;">
+      ${footer}
+    </p>
+  </div>
+</body>
+</html>`.trim();
+}
+
+export interface SendAppEmailResult {
+  ok: boolean;
+  provider: "resend" | "smtp" | "none";
+  from: string;
+  messageId: string | null;
+  error: string | null;
+  hint: string | null;
+}
+
+export async function sendAppEmail(params: {
+  fromName: string;
+  to: string[];
+  subject: string;
+  html?: string;
+  text?: string;
+  replyTo?: string | null;
+  purpose?: string;
+}): Promise<SendAppEmailResult> {
+  const safeAppName = sanitizeSenderDisplayName(params.fromName);
+  const recipients = params.to.map((e) => e.trim()).filter(Boolean);
+  const plainText = (params.text || "").trim();
+  const finalHtml =
+    (params.html || "").trim() ||
+    buildAppEmailHtml({
+      appName: safeAppName,
+      template: {
+        heading: params.subject,
+        message: plainText || "Notification from " + safeAppName,
+      },
+    });
+  const finalText =
+    plainText ||
+    finalHtml
+      .replace(/<style[\s\S]*?<\/style>/gi, "")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+
+  const resendKey = stripWrappingQuotes(process.env.RESEND_API_KEY || "");
+  let resendError: { message: string; hint: string; from: string } | null = null;
+
+  if (resendKey) {
+    const from = formatFromHeader(safeAppName, resolveResendFromAddress());
+    const payload: Record<string, unknown> = {
+      from,
+      to: recipients,
+      subject: params.subject,
+      html: finalHtml,
+      text: finalText,
+    };
+    if (params.replyTo && params.replyTo.includes("@")) {
+      payload.reply_to = params.replyTo.trim();
+    }
+
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${resendKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
+    });
+
+    if (res.ok) {
+      const json = (await res.json().catch(() => ({}))) as { id?: string };
+      await saveDeliveryStatus({
+        ok: true,
+        provider: "resend",
+        to: recipients[0] || "",
+        purpose: params.purpose || "api-email",
+        messageId: json.id || null,
+        error: null,
+        hint: null,
+      });
+      return {
+        ok: true,
+        provider: "resend",
+        from,
+        messageId: json.id || null,
+        error: null,
+        hint: null,
+      };
+    }
+
+    const rawBody = await res.text().catch(() => "");
+    let parsedMsg = rawBody;
+    try {
+      const parsed = JSON.parse(rawBody) as { message?: string };
+      if (parsed.message) parsedMsg = parsed.message;
+    } catch {
+      /* keep raw */
+    }
+    resendError = {
+      message: `Resend (${res.status}): ${parsedMsg || "Delivery failed"}`,
+      hint: buildFriendlyResendHint(res.status, parsedMsg),
+      from,
+    };
+    console.error(`[Mailer API] ${resendError.message} | from=${from} | to=${recipients.join(",")}`);
+  }
+
+  if (isSmtpConfigured()) {
+    const smtpHost = stripWrappingQuotes(process.env.SMTP_HOST || "");
+    const smtpUser = stripWrappingQuotes(process.env.SMTP_USER || "");
+    const smtpPass = stripWrappingQuotes(process.env.SMTP_PASS || "");
+    const port = Number(process.env.SMTP_PORT || 465);
+    const secure =
+      process.env.SMTP_SECURE !== undefined
+        ? process.env.SMTP_SECURE === "true"
+        : port === 465;
+    const from = formatFromHeader(safeAppName, resolveSmtpFromAddress());
+
+    try {
+      const transporter = nodemailer.createTransport({
+        host: smtpHost,
+        port,
+        secure,
+        auth: { user: smtpUser, pass: smtpPass },
+      });
+
+      const info = await transporter.sendMail({
+        from,
+        to: recipients.join(", "),
+        subject: params.subject,
+        text: finalText,
+        html: finalHtml,
+        ...(params.replyTo && params.replyTo.includes("@")
+          ? { replyTo: params.replyTo.trim() }
+          : {}),
+      });
+
+      const messageId = info.messageId || null;
+      await saveDeliveryStatus({
+        ok: true,
+        provider: "smtp",
+        to: recipients[0] || "",
+        purpose: params.purpose || "api-email",
+        messageId,
+        error: null,
+        hint: null,
+      });
+      return {
+        ok: true,
+        provider: "smtp",
+        from,
+        messageId,
+        error: null,
+        hint: null,
+      };
+    } catch (err) {
+      const smtpMsg =
+        err instanceof Error ? err.message : "SMTP email delivery failed.";
+      const hint =
+        "Verify SMTP_HOST, SMTP_PORT (465), SMTP_USER, and your SMTP App Password in Vercel.";
+      await saveDeliveryStatus({
+        ok: false,
+        provider: "smtp",
+        to: recipients[0] || "",
+        purpose: params.purpose || "api-email",
+        messageId: null,
+        error: `SMTP Error: ${smtpMsg}`,
+        hint,
+      });
+      return {
+        ok: false,
+        provider: "smtp",
+        from,
+        messageId: null,
+        error: `SMTP Error: ${smtpMsg}`,
+        hint,
+      };
+    }
+  }
+
+  if (resendError) {
+    await saveDeliveryStatus({
+      ok: false,
+      provider: "resend",
+      to: recipients[0] || "",
+      purpose: params.purpose || "api-email",
+      messageId: null,
+      error: resendError.message,
+      hint: resendError.hint,
+    });
+    return {
+      ok: false,
+      provider: "resend",
+      from: resendError.from,
+      messageId: null,
+      error: resendError.message,
+      hint: resendError.hint,
+    };
+  }
+
+  return {
+    ok: false,
+    provider: "none",
+    from: getResolvedSenderPreview(safeAppName).activeFrom,
+    messageId: null,
+    error:
+      "Email delivery is not configured. Add RESEND_API_KEY or SMTP credentials in SSE Accounts environment variables.",
+    hint: "Configure Resend or SMTP in Vercel Environment Variables.",
+  };
+}
