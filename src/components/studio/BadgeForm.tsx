@@ -354,7 +354,7 @@ export function BadgeForm({ editSlug }: { editSlug?: string }) {
                         : "border-slate-800 bg-slate-950 text-slate-400 hover:text-white"
                     }`}
                   >
-                    <BadgeIcon icon={ic} className="h-4 w-4" />
+                    <BadgeIcon name={ic} className="h-4 w-4" />
                   </button>
                 ))}
               </div>
@@ -402,7 +402,6 @@ export function BadgeForm({ editSlug }: { editSlug?: string }) {
                 icon={icon}
                 imageUrl={imageUrl.trim() || null}
                 color={color}
-                rarity={rarity}
                 size="lg"
               />
               <div>
