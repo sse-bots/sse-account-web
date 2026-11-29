@@ -3,13 +3,13 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  Check,
+  AlertTriangle,
+  CheckCircle2,
   Edit3,
+  ExternalLink,
   Globe,
-  KeyRound,
   Plus,
   RefreshCw,
-  Save,
   ShieldOff,
   Trash2,
   Users,
@@ -17,14 +17,6 @@ import {
 } from "lucide-react";
 import { CopyButton } from "@/components/CopyButton";
 import { SITE_SETTINGS } from "@/lib/site-settings";
-import { SYSTEM_DEFAULT_SCOPES, type OAuthScopeDefinition } from "@/lib/scope-constants";
-
-const FALLBACK_SCOPES: Array<{ id: string; label: string; title: string }> =
-  SYSTEM_DEFAULT_SCOPES.map((s) => ({
-    id: s.slug,
-    label: s.slug,
-    title: s.title,
-  }));
 
 interface OAuthClientRow {
   clientId: string;
@@ -38,76 +30,30 @@ interface OAuthClientRow {
   skipConsent?: boolean;
   public?: boolean;
   authorizedUserCount?: number;
-  createdAt?: string;
 }
 
-export default function AdminOAuthClientsPage() {
+export default function DevelopersOAuthListPage() {
   const [clients, setClients] = useState<OAuthClientRow[]>([]);
-  const [availableScopes, setAvailableScopes] = useState<
-    Array<{ id: string; label: string; title: string }>
-  >(FALLBACK_SCOPES);
   const [loading, setLoading] = useState(true);
-
-  // Create form state
-  const [showCreate, setShowCreate] = useState(false);
-  const [name, setName] = useState("");
-  const [uri, setUri] = useState("");
-  const [icon, setIcon] = useState("");
-  const [redirectUris, setRedirectUris] = useState(
-    "https://your-app.vercel.app/api/auth/oauth2/callback/sse"
-  );
-  const [scopes, setScopes] = useState<string[]>([
-    "openid",
-    "profile",
-    "email",
-    "offline_access",
-    "sse:servers",
-    "sse:activations",
-    "sse:roles",
-  ]);
-  const [description, setDescription] = useState("");
-  const [skipConsent, setSkipConsent] = useState(true);
-  const [showInLauncher, setShowInLauncher] = useState(true);
-
-  // Edit state
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editName, setEditName] = useState("");
-  const [editUri, setEditUri] = useState("");
-  const [editIcon, setEditIcon] = useState("");
-  const [editRedirects, setEditRedirects] = useState("");
-  const [editScopes, setEditScopes] = useState<string[]>([]);
-  const [editDescription, setEditDescription] = useState("");
-  const [editSkipConsent, setEditSkipConsent] = useState(false);
-  const [editShowInLauncher, setEditShowInLauncher] = useState(false);
-  const [savingEdit, setSavingEdit] = useState(false);
-
-  // Secret banner & status
+  const [busyClient, setBusyClient] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
   const [secretBanner, setSecretBanner] = useState<{
     title: string;
     client_id: string;
-    client_secret?: string;
+    client_secret: string;
   } | null>(null);
-  const [busyClient, setBusyClient] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [res, scopeRes] = await Promise.all([
-        fetch("/api/admin/oauth-clients", { cache: "no-store", credentials: "include" }),
-        fetch("/api/scopes", { cache: "no-store" }),
-      ]);
+      const res = await fetch("/api/admin/oauth-clients", {
+        cache: "no-store",
+        credentials: "include",
+      });
       if (res.ok) {
         const j = await res.json();
         setClients(j.clients || []);
-      }
-      if (scopeRes.ok) {
-        const sj = (await scopeRes.json()) as { scopes?: OAuthScopeDefinition[] };
-        if (Array.isArray(sj.scopes) && sj.scopes.length > 0) {
-          setAvailableScopes(
-            sj.scopes.map((s) => ({ id: s.slug, label: s.slug, title: s.title }))
-          );
-        }
       }
     } finally {
       setLoading(false);
@@ -115,124 +61,13 @@ export default function AdminOAuthClientsPage() {
   }, []);
 
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
-
-  function toggleScope(list: string[], setList: (next: string[]) => void, id: string) {
-    if (list.includes(id)) {
-      if (list.length === 1) return;
-      setList(list.filter((s) => s !== id));
-    } else {
-      setList([...list, id]);
-    }
-  }
-
-  async function createClient(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    setSecretBanner(null);
-    const uris = redirectUris
-      .split(/[\s,]+/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-
-    const res = await fetch("/api/admin/oauth-clients", {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name,
-        uri,
-        icon,
-        description,
-        redirect_uris: uris,
-        scopes,
-        skip_consent: skipConsent,
-        show_in_launcher: showInLauncher,
-      }),
-    });
-    const j = await res.json();
-    if (!res.ok) {
-      setError(j.error || "Could not register client.");
-      return;
-    }
-    setSecretBanner({
-      title: `Registered "${name}"`,
-      client_id: j.client?.client_id || j.client?.clientId || "",
-      client_secret: j.client?.client_secret || j.client?.clientSecret,
-    });
-    setName("");
-    setUri("");
-    setIcon("");
-    setDescription("");
-    setShowInLauncher(true);
-    setShowCreate(false);
-    await load();
-  }
-
-  function startEdit(c: OAuthClientRow) {
-    setEditingId(c.clientId);
-    setEditName(c.name || "");
-    setEditUri(c.uri || "");
-    setEditIcon(c.icon || "");
-    setEditDescription(c.description || "");
-    setEditRedirects((c.redirectUris || []).join("\n"));
-    setEditScopes(
-      c.scopes && c.scopes.length > 0
-        ? c.scopes
-        : ["openid", "profile", "email"]
-    );
-    setEditSkipConsent(Boolean(c.skipConsent));
-    setEditShowInLauncher(
-      c.showInLauncher !== undefined
-        ? Boolean(c.showInLauncher)
-        : Boolean(c.skipConsent)
-    );
-    setError(null);
-  }
-
-  async function saveEdit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!editingId) return;
-    setSavingEdit(true);
-    setError(null);
-    try {
-      const uris = editRedirects
-        .split(/[\s,]+/)
-        .map((s) => s.trim())
-        .filter(Boolean);
-      const res = await fetch("/api/admin/oauth-clients", {
-        method: "PATCH",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          clientId: editingId,
-          name: editName,
-          uri: editUri,
-          icon: editIcon,
-          description: editDescription,
-          redirect_uris: uris,
-          scopes: editScopes,
-          skip_consent: editSkipConsent,
-          show_in_launcher: editShowInLauncher,
-        }),
-      });
-      const j = await res.json();
-      if (!res.ok) {
-        setError(j.error || "Failed to update OAuth client.");
-        return;
-      }
-      setEditingId(null);
-      await load();
-    } finally {
-      setSavingEdit(false);
-    }
-  }
 
   async function rotateSecret(c: OAuthClientRow) {
     if (
       !confirm(
-        `Generate a new Client Secret for "${c.name || c.clientId}"?\n\nThe old secret will stop working immediately.`
+        `Generate a new Client Secret for "${c.name || c.clientId}"? The old secret will stop working immediately.`
       )
     ) {
       return;
@@ -244,21 +79,18 @@ export default function AdminOAuthClientsPage() {
         method: "PATCH",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          clientId: c.clientId,
-          rotate_secret: true,
-        }),
+        body: JSON.stringify({ clientId: c.clientId, rotate_secret: true }),
       });
       const j = await res.json();
-      if (!res.ok) {
+      if (res.ok && j.client_secret) {
+        setSecretBanner({
+          title: `New Secret for ${c.name || c.clientId}`,
+          client_id: c.clientId,
+          client_secret: j.client_secret,
+        });
+      } else {
         setError(j.error || "Could not rotate secret.");
-        return;
       }
-      setSecretBanner({
-        title: `New Secret Generated for "${c.name || c.clientId}"`,
-        client_id: j.client_id,
-        client_secret: j.client_secret,
-      });
     } finally {
       setBusyClient(null);
     }
@@ -267,23 +99,24 @@ export default function AdminOAuthClientsPage() {
   async function revokeConsents(c: OAuthClientRow) {
     if (
       !confirm(
-        `Revoke all user sessions/consents for "${c.name || c.clientId}"? Users will have to authorize it again on next sign-in.`
+        `Revoke all user consents for "${c.name || c.clientId}"? Users will re-authorize on next sign-in.`
       )
     ) {
       return;
     }
     setBusyClient(c.clientId);
     try {
-      await fetch("/api/admin/oauth-clients", {
+      const res = await fetch("/api/admin/oauth-clients", {
         method: "PATCH",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          clientId: c.clientId,
-          revoke_all_consents: true,
-        }),
+        body: JSON.stringify({ clientId: c.clientId, revoke_all_consents: true }),
       });
-      await load();
+      if (res.ok) {
+        setToast(`Cleared saved consents for "${c.name || c.clientId}".`);
+        window.setTimeout(() => setToast(null), 3000);
+        await load();
+      }
     } finally {
       setBusyClient(null);
     }
@@ -297,574 +130,220 @@ export default function AdminOAuthClientsPage() {
     ) {
       return;
     }
-    await fetch(
-      `/api/admin/oauth-clients?clientId=${encodeURIComponent(c.clientId)}`,
-      { method: "DELETE", credentials: "include" }
-    );
-    if (editingId === c.clientId) setEditingId(null);
-    await load();
+    setBusyClient(c.clientId);
+    try {
+      const res = await fetch(
+        `/api/admin/oauth-clients?clientId=${encodeURIComponent(c.clientId)}`,
+        { method: "DELETE", credentials: "include" }
+      );
+      if (res.ok) {
+        setToast(`Deleted "${c.name || c.clientId}".`);
+        window.setTimeout(() => setToast(null), 3000);
+        await load();
+      }
+    } finally {
+      setBusyClient(null);
+    }
   }
-
-  const origin =
-    typeof window !== "undefined"
-      ? window.location.origin
-      : process.env.NEXT_PUBLIC_APP_URL || "https://sse-accounts.vercel.app";
-
-  const envSnippet = secretBanner
-    ? `${SITE_SETTINGS.oauth.envPrefix}_CLIENT_ID=${secretBanner.client_id}\n${
-        secretBanner.client_secret
-          ? `${SITE_SETTINGS.oauth.envPrefix}_CLIENT_SECRET=${secretBanner.client_secret}\n`
-          : ""
-      }${SITE_SETTINGS.oauth.envPrefix}_ISSUER_URL=${origin}`
-    : "";
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
-          <h1 className="text-2xl font-bold text-white">
-            SSO / OAuth 2.1 Provider Apps
-          </h1>
-          <p className="mt-1 text-sm text-slate-400">
-            Manage external SSE websites (e.g. SSE Tournament Web, SSE Store)
-            using {SITE_SETTINGS.siteName} as their identity provider.
+          <h2 className="flex items-center gap-2 text-xl font-extrabold text-white">
+            <Globe className="h-5 w-5 text-indigo-400" />
+            OAuth / SSO Apps ({clients.length})
+          </h2>
+          <p className="mt-1 text-xs text-slate-400">
+            Manage registered {SITE_SETTINGS.brandPrefix} websites, scopes,
+            secrets, and App Launcher visibility.
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowCreate((v) => !v)}
-          className="inline-flex items-center gap-2 self-start rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-indigo-500"
+        <Link
+          href="/developers/oauth/new"
+          className="inline-flex items-center gap-1.5 self-start rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-lg shadow-indigo-600/25 hover:bg-indigo-500 sm:self-center"
         >
-          {showCreate ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
-          {showCreate ? "Close Form" : "Register New OAuth App"}
-        </button>
+          <Plus className="h-4 w-4" />
+          Register New OAuth App
+        </Link>
       </div>
 
-      {/* One-time Secret & .env Copy Modal Banner */}
+      {toast && (
+        <div className="flex items-center gap-2 rounded-2xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-3 text-xs font-semibold text-emerald-300">
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          {toast}
+        </div>
+      )}
+
+      {error && (
+        <div className="flex items-start gap-2 rounded-2xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs text-rose-300">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+
       {secretBanner && (
-        <div className="space-y-3 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-5 text-xs">
+        <div className="space-y-3 rounded-3xl border border-emerald-500/50 bg-emerald-950/30 p-5">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <div className="text-sm font-bold text-emerald-300">
+              <div className="text-sm font-extrabold text-emerald-300">
                 {secretBanner.title}
               </div>
-              <p className="mt-0.5 text-emerald-200/80">
-                Copy these credentials now—for security, the Client Secret is
-                only hashed in MongoDB and cannot be viewed again.
+              <p className="text-xs text-slate-300">
+                Copy this secret now — it will never be shown again.
               </p>
             </div>
             <button
               type="button"
               onClick={() => setSecretBanner(null)}
-              className="rounded-lg p-1 text-emerald-300 hover:bg-emerald-500/20"
+              className="rounded-lg p-1 text-slate-400 hover:text-white"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
-
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-slate-950/80 px-3 py-2">
-              <span className="truncate font-mono text-emerald-200">
-                ID: {secretBanner.client_id}
-              </span>
-              <CopyButton value={secretBanner.client_id} />
-            </div>
-            {secretBanner.client_secret && (
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-slate-950/80 px-3 py-2">
-                <span className="truncate font-mono text-amber-200">
-                  Secret: {secretBanner.client_secret}
-                </span>
-                <CopyButton value={secretBanner.client_secret} />
-              </div>
-            )}
-          </div>
-
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/90 p-3">
-            <pre className="overflow-x-auto font-mono text-[11px] text-slate-300">
-              {envSnippet}
-            </pre>
-            <CopyButton value={envSnippet} label="Copy .env" />
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/80 px-3.5 py-2.5">
+            <code className="truncate font-mono text-xs text-emerald-300">
+              {secretBanner.client_secret}
+            </code>
+            <CopyButton value={secretBanner.client_secret} label="Copy" />
           </div>
         </div>
       )}
 
-      {error && (
-        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-300">
-          {error}
-        </div>
-      )}
-
-      {/* Register New OAuth App Form */}
-      {showCreate && (
-        <form
-          onSubmit={createClient}
-          className="space-y-4 rounded-2xl border border-indigo-500/40 bg-slate-900/80 p-5"
-        >
-          <div className="text-sm font-bold text-white">
-            Register External {SITE_SETTINGS.brandPrefix} Website
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-300">
-                Application Name *
-              </label>
-              <input
-                required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. SSE Tournament Portal"
-                className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-white"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-300">
-                Homepage URL (optional)
-              </label>
-              <input
-                value={uri}
-                onChange={(e) => setUri(e.target.value)}
-                placeholder="https://sse-tournament.vercel.app"
-                className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-white"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-300">
-              Allowed Callback / Redirect URIs (one per line or comma-separated) *
-            </label>
-            <textarea
-              required
-              rows={2}
-              value={redirectUris}
-              onChange={(e) => setRedirectUris(e.target.value)}
-              className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 font-mono text-xs text-white"
-            />
-          </div>
-
-          <div>
-            <div className="mb-1.5 flex items-center justify-between">
-              <label className="text-xs font-medium text-slate-300">
-                Allowed OAuth Scopes
-              </label>
-              <Link
-                href="/studio/scopes"
-                className="text-[11px] font-semibold text-indigo-400 hover:underline"
-              >
-                Manage Scopes in Scope Studio →
-              </Link>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {availableScopes.map((s) => {
-                const active = scopes.includes(s.id);
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => toggleScope(scopes, setScopes, s.id)}
-                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 font-mono text-xs transition ${
-                      active
-                        ? "border-indigo-500 bg-indigo-600/20 text-indigo-300"
-                        : "border-slate-800 bg-slate-950 text-slate-400"
-                    }`}
-                  >
-                    {active && <Check className="h-3 w-3" />}
-                    {s.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-300">
-                App Icon URL (optional)
-              </label>
-              <input
-                value={icon}
-                onChange={(e) => setIcon(e.target.value)}
-                placeholder="https://.../icon.png"
-                className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-white"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-300">
-                Short Description (optional)
-              </label>
-              <input
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Shown on SSE Accounts Homepage"
-                className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-white"
-              />
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <label className="flex items-center gap-2 text-xs text-slate-300">
-              <input
-                type="checkbox"
-                checked={skipConsent}
-                onChange={(e) => {
-                  setSkipConsent(e.target.checked);
-                  if (e.target.checked) setShowInLauncher(true);
-                }}
-                className="h-4 w-4 accent-indigo-500"
-              />
-              Trusted First-Party {SITE_SETTINGS.brandPrefix} Website (skip user consent screen)
-            </label>
-            <label className="flex items-center gap-2 text-xs text-slate-300">
-              <input
-                type="checkbox"
-                checked={showInLauncher}
-                onChange={(e) => setShowInLauncher(e.target.checked)}
-                className="h-4 w-4 accent-emerald-500"
-              />
-              Show in {SITE_SETTINGS.brandPrefix} App Launcher &amp; Homepage
-            </label>
-          </div>
-
-          <button
-            type="submit"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
-          >
-            <Plus className="h-4 w-4" />
-            Create OAuth Client
-          </button>
-        </form>
-      )}
-
-      {/* Registered Apps List */}
       {loading ? (
-        <div className="py-10 text-center text-sm text-slate-400">
-          Loading OAuth client apps...
+        <div className="space-y-3">
+          <div className="h-36 animate-pulse rounded-3xl bg-slate-900/70" />
+          <div className="h-36 animate-pulse rounded-3xl bg-slate-900/70" />
         </div>
       ) : clients.length === 0 ? (
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/40 p-10 text-center text-sm text-slate-400">
-          No external OAuth applications registered yet. Click{" "}
-          <strong className="text-white">Register New OAuth App</strong> above
-          to connect another {SITE_SETTINGS.brandPrefix} website.
+        <div className="rounded-3xl border border-slate-800 bg-slate-900/70 p-10 text-center">
+          <Globe className="mx-auto mb-3 h-10 w-10 text-indigo-400" />
+          <div className="text-sm font-extrabold text-white">
+            No OAuth Apps Registered Yet
+          </div>
+          <Link
+            href="/developers/oauth/new"
+            className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white"
+          >
+            <Plus className="h-4 w-4" />
+            Register First OAuth App
+          </Link>
         </div>
       ) : (
         <div className="space-y-4">
           {clients.map((c) => {
-            const isEditing = editingId === c.clientId;
+            const inLauncher =
+              c.showInLauncher !== undefined
+                ? Boolean(c.showInLauncher)
+                : Boolean(c.skipConsent);
             return (
               <div
                 key={c.clientId}
-                className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5"
+                className="space-y-4 rounded-3xl border border-slate-800 bg-slate-900/70 p-5"
               >
-                {isEditing ? (
-                  <form onSubmit={saveEdit} className="space-y-4">
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm font-bold text-white">
-                        Editing {c.name || c.clientId}
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Globe className="h-4 w-4 shrink-0 text-indigo-400" />
+                    <h3 className="text-base font-extrabold text-white">
+                      {c.name || c.clientId}
+                    </h3>
+                    {c.skipConsent && (
+                      <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">
+                        Trusted 1st-Party
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => setEditingId(null)}
-                        className="rounded-lg p-1 text-slate-400 hover:bg-slate-800"
-                      >
-                        <X className="h-4 w-4" />
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <div>
-                        <label className="mb-1 block text-xs font-medium text-slate-300">
-                          App Name
-                        </label>
-                        <input
-                          required
-                          value={editName}
-                          onChange={(e) => setEditName(e.target.value)}
-                          className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="mb-1 block text-xs font-medium text-slate-300">
-                          Homepage URL
-                        </label>
-                        <input
-                          value={editUri}
-                          onChange={(e) => setEditUri(e.target.value)}
-                          placeholder="https://..."
-                          className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-white"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="mb-1 block text-xs font-medium text-slate-300">
-                        Redirect URIs (one per line)
-                      </label>
-                      <textarea
-                        required
-                        rows={3}
-                        value={editRedirects}
-                        onChange={(e) => setEditRedirects(e.target.value)}
-                        className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 font-mono text-xs text-white"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="mb-1.5 block text-xs font-medium text-slate-300">
-                        Allowed Scopes
-                      </label>
-                      <div className="flex flex-wrap gap-2">
-                        {availableScopes.map((s) => {
-                          const active = editScopes.includes(s.id);
-                          return (
-                            <button
-                              key={s.id}
-                              type="button"
-                              onClick={() =>
-                                toggleScope(editScopes, setEditScopes, s.id)
-                              }
-                              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 font-mono text-xs transition ${
-                                active
-                                  ? "border-indigo-500 bg-indigo-600/20 text-indigo-300"
-                                  : "border-slate-800 bg-slate-950 text-slate-400"
-                              }`}
-                            >
-                              {active && <Check className="h-3 w-3" />}
-                              {s.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <div>
-                        <label className="mb-1 block text-xs font-medium text-slate-300">
-                          App Icon URL (optional)
-                        </label>
-                        <input
-                          value={editIcon}
-                          onChange={(e) => setEditIcon(e.target.value)}
-                          placeholder="https://.../icon.png"
-                          className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="mb-1 block text-xs font-medium text-slate-300">
-                          Short Description (optional)
-                        </label>
-                        <input
-                          value={editDescription}
-                          onChange={(e) => setEditDescription(e.target.value)}
-                          placeholder="Shown on SSE Accounts Homepage"
-                          className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-white"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="space-y-2">
-                      <label className="flex items-center gap-2 text-xs text-slate-300">
-                        <input
-                          type="checkbox"
-                          checked={editSkipConsent}
-                          onChange={(e) => setEditSkipConsent(e.target.checked)}
-                          className="h-4 w-4 accent-indigo-500"
-                        />
-                        Trusted First-Party Website (skip consent screen)
-                      </label>
-                      <label className="flex items-center gap-2 text-xs text-slate-300">
-                        <input
-                          type="checkbox"
-                          checked={editShowInLauncher}
-                          onChange={(e) => setEditShowInLauncher(e.target.checked)}
-                          className="h-4 w-4 accent-emerald-500"
-                        />
-                        Show in {SITE_SETTINGS.brandPrefix} App Launcher &amp; Homepage
-                      </label>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="submit"
-                        disabled={savingEdit}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
-                      >
-                        <Save className="h-3.5 w-3.5" />
-                        {savingEdit ? "Saving..." : "Save Changes"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setEditingId(null)}
-                        className="rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-300 hover:bg-slate-700"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </form>
-                ) : (
-                  <div className="space-y-4">
-                    <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Globe className="h-4 w-4 text-indigo-400" />
-                          <span className="text-base font-bold text-white">
-                            {c.name || c.clientId}
-                          </span>
-                          {c.skipConsent && (
-                            <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-300">
-                              Trusted 1st-Party
-                            </span>
-                          )}
-                          {(c.showInLauncher !== undefined
-                            ? c.showInLauncher
-                            : c.skipConsent) && (
-                            <span className="rounded-full bg-indigo-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-indigo-300">
-                              In App Launcher
-                            </span>
-                          )}
-                          <span className="inline-flex items-center gap-1 rounded-full bg-slate-800 px-2.5 py-0.5 text-[10px] font-medium text-slate-300">
-                            <Users className="h-3 w-3 text-indigo-400" />
-                            {c.authorizedUserCount ?? 0} linked users
-                          </span>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2 pt-1">
-                          <code className="rounded bg-slate-950 px-2 py-0.5 font-mono text-xs text-slate-300">
-                            {c.clientId}
-                          </code>
-                          <CopyButton value={c.clientId} />
-                          {c.uri && (
-                            <a
-                              href={c.uri}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="text-xs text-indigo-400 hover:underline"
-                            >
-                              {c.uri}
-                            </a>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => startEdit(c)}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-indigo-500 hover:text-white"
-                        >
-                          <Edit3 className="h-3.5 w-3.5" />
-                          Edit Details
-                        </button>
-                        {!c.public && (
-                          <button
-                            type="button"
-                            disabled={busyClient === c.clientId}
-                            onClick={() => rotateSecret(c)}
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-300 hover:bg-amber-500/20 disabled:opacity-50"
-                          >
-                            <RefreshCw className="h-3.5 w-3.5" />
-                            New Secret
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          disabled={busyClient === c.clientId}
-                          onClick={() => revokeConsents(c)}
-                          title="Force all users to re-authorize this app"
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-300 hover:border-amber-500/40 hover:text-amber-200 disabled:opacity-50"
-                        >
-                          <ShieldOff className="h-3.5 w-3.5" />
-                          Reset Consents
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => deleteClient(c)}
-                          className="inline-flex items-center gap-1 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-300 hover:bg-rose-500/20"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                          Delete
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-3 border-t border-slate-800/80 pt-3 text-xs sm:grid-cols-2">
-                      <div>
-                        <div className="mb-1 text-[11px] font-semibold text-slate-400">
-                          Redirect URIs
-                        </div>
-                        <div className="space-y-1 font-mono text-[11px] text-slate-300">
-                          {(c.redirectUris || []).map((u) => (
-                            <div key={u} className="truncate">
-                              {u}
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="mb-1 text-[11px] font-semibold text-slate-400">
-                          Allowed Scopes
-                        </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {(c.scopes || []).map((s) => (
-                            <span
-                              key={s}
-                              className="rounded bg-slate-950 px-2 py-0.5 font-mono text-[11px] text-indigo-300"
-                            >
-                              {s}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
+                    )}
+                    {inLauncher && (
+                      <span className="rounded-full bg-indigo-500/15 px-2.5 py-0.5 text-[10px] font-bold text-indigo-300">
+                        In App Launcher
+                      </span>
+                    )}
+                    <span className="inline-flex items-center gap-1 rounded-full bg-slate-800 px-2.5 py-0.5 text-[10px] font-semibold text-slate-300">
+                      <Users className="h-3 w-3 text-indigo-400" />
+                      {c.authorizedUserCount ?? 0} linked
+                    </span>
                   </div>
-                )}
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <code className="break-all rounded-lg bg-slate-950 px-2.5 py-1 font-mono text-xs text-slate-300">
+                      {c.clientId}
+                    </code>
+                    <CopyButton value={c.clientId} label="" />
+                    {c.uri && (
+                      <a
+                        href={c.uri}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-xs text-indigo-400 hover:underline"
+                      >
+                        {c.uri}
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                  </div>
+
+                  {c.description && (
+                    <p className="text-xs text-slate-400">{c.description}</p>
+                  )}
+
+                  {Array.isArray(c.scopes) && c.scopes.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {c.scopes.map((s) => (
+                        <span
+                          key={s}
+                          className="rounded-md bg-slate-950 px-2 py-0.5 font-mono text-[10px] text-indigo-300"
+                        >
+                          {s}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Dedicated Clean Footer Action Bar */}
+                <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-800/80 pt-3">
+                  <Link
+                    href={`/developers/oauth/${encodeURIComponent(c.clientId)}/edit`}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-indigo-500 hover:text-white"
+                  >
+                    <Edit3 className="h-3.5 w-3.5" />
+                    Edit
+                  </Link>
+                  {!c.public && (
+                    <button
+                      type="button"
+                      disabled={busyClient === c.clientId}
+                      onClick={() => void rotateSecret(c)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 disabled:opacity-50"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      New Secret
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={busyClient === c.clientId}
+                    onClick={() => void revokeConsents(c)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:border-amber-500"
+                  >
+                    <ShieldOff className="h-3.5 w-3.5" />
+                    Clear Consents
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyClient === c.clientId}
+                    onClick={() => void deleteClient(c)}
+                    className="inline-flex items-center gap-1 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-300 hover:bg-rose-500/20"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Delete
+                  </button>
+                </div>
               </div>
             );
           })}
         </div>
       )}
-
-      {/* OIDC / OAuth 2.1 Discovery Endpoints */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-950/60 p-5 text-xs text-slate-300">
-        <div className="mb-2 flex items-center gap-2 font-semibold text-white">
-          <KeyRound className="h-4 w-4 text-indigo-400" />
-          OIDC / OAuth 2.1 Discovery Endpoints (for other {SITE_SETTINGS.brandPrefix} websites)
-        </div>
-        <div className="space-y-1.5 font-mono text-[11px] text-indigo-300">
-          <div className="flex items-center justify-between gap-2">
-            <span className="truncate">
-              OpenID Config: {origin}/.well-known/openid-configuration
-            </span>
-            <CopyButton value={`${origin}/.well-known/openid-configuration`} />
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="truncate">
-              OAuth Metadata: {origin}/.well-known/oauth-authorization-server
-            </span>
-            <CopyButton
-              value={`${origin}/.well-known/oauth-authorization-server`}
-            />
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="truncate">
-              Authorize URL: {origin}/api/auth/oauth2/authorize
-            </span>
-            <CopyButton value={`${origin}/api/auth/oauth2/authorize`} />
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="truncate">
-              Token URL: {origin}/api/auth/oauth2/token
-            </span>
-            <CopyButton value={`${origin}/api/auth/oauth2/token`} />
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="truncate">
-              UserInfo URL: {origin}/api/auth/oauth2/userinfo
-            </span>
-            <CopyButton value={`${origin}/api/auth/oauth2/userinfo`} />
-          </div>
-        </div>
-      </div>
     </div>
   );
 }
