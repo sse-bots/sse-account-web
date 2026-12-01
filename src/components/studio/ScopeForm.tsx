@@ -11,6 +11,7 @@ import {
   Loader2,
   Lock,
   Plus,
+  RefreshCw,
   Save,
   Search,
   Server,
@@ -31,6 +32,10 @@ import {
   type ScopeCategory,
   type ScopeSensitivity,
 } from "@/lib/scope-constants";
+import type {
+  DiscoveredApiEndpoint,
+  EndpointSourceStatus,
+} from "@/lib/endpoint-discovery";
 
 function methodColorClass(method: string): string {
   switch (method.toUpperCase()) {
@@ -89,7 +94,18 @@ export function ScopeForm({ editSlug }: { editSlug?: string }) {
   const [claimSearch, setClaimSearch] = useState("");
   const [customClaim, setCustomClaim] = useState("");
 
-  // Endpoint picker controls
+  // Endpoint picker controls (dynamically populated via /api/discovered-endpoints)
+  const [liveEndpoints, setLiveEndpoints] = useState<DiscoveredApiEndpoint[]>(
+    () =>
+      AVAILABLE_API_ENDPOINTS.map((e) => ({
+        ...e,
+        baseUrl: null,
+        protected: true,
+        source: "builtin" as const,
+      }))
+  );
+  const [endpointSources, setEndpointSources] = useState<EndpointSourceStatus[]>([]);
+  const [refreshingEndpoints, setRefreshingEndpoints] = useState(false);
   const [epSearch, setEpSearch] = useState("");
   const [epServiceFilter, setEpServiceFilter] = useState<string>("all");
   const [customMethod, setCustomMethod] = useState<HttpMethod>("GET");
@@ -97,6 +113,36 @@ export function ScopeForm({ editSlug }: { editSlug?: string }) {
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  async function loadDiscoveredEndpoints(forceRefresh = false) {
+    setRefreshingEndpoints(true);
+    try {
+      const res = await fetch(
+        forceRefresh ? "/api/discovered-endpoints?refresh=1" : "/api/discovered-endpoints",
+        { cache: "no-store" }
+      );
+      if (res.ok) {
+        const j = (await res.json()) as {
+          endpoints?: DiscoveredApiEndpoint[];
+          sources?: EndpointSourceStatus[];
+        };
+        if (Array.isArray(j.endpoints) && j.endpoints.length > 0) {
+          setLiveEndpoints(j.endpoints);
+        }
+        if (Array.isArray(j.sources)) {
+          setEndpointSources(j.sources);
+        }
+      }
+    } catch {
+      /* keep built-in fallback */
+    } finally {
+      setRefreshingEndpoints(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadDiscoveredEndpoints(false);
+  }, []);
 
   useEffect(() => {
     if (!editSlug) return;
@@ -175,13 +221,13 @@ export function ScopeForm({ editSlug }: { editSlug?: string }) {
   }, [claimSearch]);
 
   const servicesList = useMemo(
-    () => Array.from(new Set(AVAILABLE_API_ENDPOINTS.map((e) => e.service))),
-    []
+    () => Array.from(new Set(liveEndpoints.map((e) => e.service))),
+    [liveEndpoints]
   );
 
   const filteredEndpoints = useMemo(() => {
     const q = epSearch.trim().toLowerCase();
-    return AVAILABLE_API_ENDPOINTS.filter((ep) => {
+    return liveEndpoints.filter((ep) => {
       if (epServiceFilter !== "all" && ep.service !== epServiceFilter) return false;
       if (!q) return true;
       return (
@@ -191,7 +237,7 @@ export function ScopeForm({ editSlug }: { editSlug?: string }) {
         ep.description.toLowerCase().includes(q)
       );
     });
-  }, [epSearch, epServiceFilter]);
+  }, [liveEndpoints, epSearch, epServiceFilter]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -574,16 +620,57 @@ export function ScopeForm({ editSlug }: { editSlug?: string }) {
                   4. Unlocked API Endpoints &amp; HTTP Methods ({endpoints.length} selected)
                 </h3>
               </div>
-              <div className="relative w-full sm:w-56">
-                <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-500" />
-                <input
-                  value={epSearch}
-                  onChange={(e) => setEpSearch(e.target.value)}
-                  placeholder="Filter endpoint or method..."
-                  className="w-full rounded-xl border border-slate-800 bg-slate-950 py-1.5 pl-8 pr-3 text-xs text-white"
-                />
+              <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+                <button
+                  type="button"
+                  disabled={refreshingEndpoints}
+                  onClick={() => void loadDiscoveredEndpoints(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-[11px] font-semibold text-cyan-300 hover:border-cyan-500 disabled:opacity-60"
+                >
+                  <RefreshCw
+                    className={`h-3 w-3 ${refreshingEndpoints ? "animate-spin" : ""}`}
+                  />
+                  Refresh Live APIs
+                </button>
+                <div className="relative flex-1 sm:w-52">
+                  <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-500" />
+                  <input
+                    value={epSearch}
+                    onChange={(e) => setEpSearch(e.target.value)}
+                    placeholder="Filter endpoint or method..."
+                    className="w-full rounded-xl border border-slate-800 bg-slate-950 py-1.5 pl-8 pr-3 text-xs text-white"
+                  />
+                </div>
               </div>
             </div>
+
+            {/* Live Endpoint Discovery Sources Banner */}
+            {endpointSources.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                <span className="font-bold uppercase tracking-wider text-slate-500">
+                  Live API Sources:
+                </span>
+                {endpointSources.map((src) => (
+                  <span
+                    key={`${src.service}-${src.endpointUrl || "builtin"}`}
+                    title={src.error ? `${src.endpointUrl}: ${src.error}` : src.endpointUrl || ""}
+                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-semibold ${
+                      src.ok
+                        ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-300"
+                        : "border-slate-800 bg-slate-950 text-slate-500"
+                    }`}
+                  >
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        src.ok ? "bg-emerald-400" : "bg-slate-600"
+                      }`}
+                    />
+                    {src.service}
+                    {src.ok ? ` (${src.count} live)` : " (fallback)"}
+                  </span>
+                ))}
+              </div>
+            )}
 
             {/* Service Filter Pills */}
             <div className="flex flex-wrap gap-1.5">
@@ -659,7 +746,7 @@ export function ScopeForm({ editSlug }: { editSlug?: string }) {
                 const checked = endpoints.includes(entry);
                 return (
                   <button
-                    key={entry}
+                    key={`${ep.service}-${entry}`}
                     type="button"
                     onClick={() => toggleEndpoint(entry)}
                     className={`flex w-full items-center justify-between gap-3 rounded-2xl border p-3 text-left transition ${
@@ -683,6 +770,11 @@ export function ScopeForm({ editSlug }: { editSlug?: string }) {
                         <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[9px] font-semibold text-slate-300">
                           {ep.service}
                         </span>
+                        {ep.source === "live" && (
+                          <span className="rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold uppercase text-emerald-300">
+                            Live
+                          </span>
+                        )}
                       </div>
                       <p className="text-[11px] text-slate-400">
                         {ep.description}
